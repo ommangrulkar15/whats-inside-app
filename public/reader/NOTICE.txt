@@ -1,0 +1,6 @@
+find.onnx.gz, read.onnx.gz: PP-OCRv6 small (detection, recognition) by the PaddlePaddle Authors, as packed by RapidOCR.
+Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+Changed: weights stored as 8-bit numbers; the recognition model keeps only Latin letters, digits and signs.
+
+engine.wasm.gz, ort-wasm-simd-threaded.mjs: ONNX Runtime Web 1.31.1, Copyright (c) Microsoft Corporation, MIT License.
+https://github.com/microsoft/onnxruntime/blob/main/LICENSE

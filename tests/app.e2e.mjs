@@ -1,0 +1,171 @@
+// Uses the built app the way a person does, in the Edge or Chrome that is already on this computer.
+// Run with: npm run test:app
+import { after, before, describe, it as test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+import { samples } from '../src/sample.ts'
+
+let server, browser, url
+before(async () => {
+  server = await preview({ preview: { port: 5220, strictPort: false }, logLevel: 'error' })
+  url = server.resolvedUrls.local[0]
+  browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : 'chrome', args: ['--use-fake-device-for-media-stream'] })
+})
+after(async () => { await browser?.close(); await server?.close() })
+
+/** A new phone each time, so tests never share a kitchen. Anything the page's own rules block counts as an error. */
+async function phone(more = {}) {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', ...more }), p = await c.newPage(), errors = []
+  p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) errors.push(m.text()) })
+  p.on('request', (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(url).origin) errors.push('left the phone: ' + u.host) })
+  await p.goto(url); await p.getByRole('heading', { name: 'What are you holding?' }).waitFor()
+  // the old screen has left when only one is there
+  const still = () => p.waitForFunction(() => document.querySelectorAll('.view').length === 1)
+  return { p, errors, still, tab: async (n) => { await still(); await p.locator('nav.tabs').getByText(n).click(); await still() }, close: async () => { assert.deepEqual(errors, []); await c.close() } }
+}
+const kitchen = async (x, k = samples()) => {
+  await x.tab('Settings'); await x.p.locator('input[accept*=json]').setInputFiles({ name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(k)) })
+  await x.p.getByText('Copy brought back').last().waitFor(); await x.tab('Home'); await x.p.getByRole('heading', { name: 'On your shelf' }).waitFor()
+}
+const one = (more = {}, people = []) => ({ packs: [{ id: 'a', name: 'Milk bar', text: 'Ingredients: Sugar, Milk Solids. Contains milk and soy.', nut: {}, mark: 'veg', source: 'photo', added: '2026-12-25', checked: true, ...more }], people, eaten: [] })
+const back = async (x) => { await x.still(); await x.p.getByRole('button', { name: 'Back', exact: true }).click(); await x.still() }
+const open = async (x, name) => { await x.still(); await x.p.locator('.shelf button', { hasText: name }).click(); await x.still() }
+const picture = async (x, name, blur = 0) => ({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(await x.p.evaluate(async ([name, blur]) => { const i = await createImageBitmap(await (await fetch(name)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.fillStyle = '#9a8a72'; g.fillRect(0, 0, c.width, c.height); g.filter = blur ? `blur(${blur}px)` : 'none'; g.drawImage(i, 0, 0); return c.toDataURL('image/png').split(',')[1] }, [name, blur]), 'base64') })
+const saved = (x) => x.p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('whats-inside-app'); r.onsuccess = () => { const t = r.result.transaction(['packs', 'rest']), a = t.objectStore('packs').getAll(), b = t.objectStore('rest').get('state'), c = t.objectStore('rest').get('damaged'); t.oncomplete = () => { r.result.close(); ok({ packs: a.result, rest: b.result, old: c.result }) } } }))
+
+// one at a time: two readers at once can fill the memory of a small computer
+describe('the app', { concurrency: 1 }, () => {
+test('it starts empty, and asks who eats here', async () => {
+  const x = await phone(); await x.p.getByRole('heading', { name: 'Who eats at your home?' }).waitFor()
+  const all = await x.p.locator('main').innerText(); assert.doesNotMatch(all, /demo|Asha|Kabir/i)
+  await x.p.locator('.first').getByRole('button', { name: 'Add a person' }).click()
+  await x.p.getByPlaceholder('Name').fill('Tara'); await x.p.getByRole('button', { name: 'Peanuts', exact: true }).click(); await x.p.getByRole('button', { name: 'Save' }).click()
+  await x.p.getByText('For Tara').waitFor(); await x.p.reload(); await x.p.getByText('For Tara').waitFor()
+  assert.deepEqual((await saved(x)).rest.people[0].avoids, ['Peanuts']); await x.close()
+})
+test('a photo is read, and with an allergy at home the words must be compared first', async () => {
+  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Fish'] }])); await x.tab('Scan')
+  await x.p.locator('.scan input[type=file]').setInputFiles(await picture(x, 'img/b-salted.webp')); await x.p.getByText('Tara: not checked yet').waitFor()
+  await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 })
+  await x.p.getByRole('heading', { name: 'Compare the words first' }).waitFor(); assert.equal(await x.p.getByRole('button', { name: 'I ate this' }).count(), 0)
+  await x.p.locator('.action').getByRole('button', { name: 'Compare the words' }).click()
+  const box = x.p.getByRole('dialog'); assert.ok(await box.locator('.peek img').isVisible(), 'the photo is beside the words'); assert.match(await box.locator('textarea').inputValue(), /traces of nuts/i)
+  await box.getByRole('button', { name: /the words match my pack/ }).evaluate((b) => b.click()); await x.p.getByRole('button', { name: 'I ate this' }).waitFor(); await x.close()
+})
+test('a pack nobody compared looks clean on no screen', async () => {
+  const x = await phone(); await kitchen(x, one({ checked: false, name: 'Oat bar', text: 'Ingredients: Oats, Sugar.', useBy: '2031-01-01' }, [{ id: 'k', name: 'Tara', avoids: ['Peanuts'] }]))
+  await x.p.getByRole('button', { name: /Checking for/ }).click(); await x.p.getByRole('dialog').getByRole('button', { name: /Tara/ }).click(); await x.p.waitForTimeout(400); assert.doesNotMatch(await x.p.locator('.shelf').innerText(), /Nothing on the list/)
+  await x.tab('People'); await x.p.getByText('1 pack needs a look').waitFor()
+  await x.tab('Home'); await x.p.getByRole('button', { name: 'A guest' }).click(); await x.p.getByRole('button', { name: 'Check for a guest' }).click(); await x.still(); await x.p.getByRole('button', { name: 'Peanuts', exact: true }).click(); await x.p.getByText('Compare first').waitFor(); assert.equal(await x.p.getByText(/^Not printed on/).count(), 0); await back(x)
+  await open(x, 'Oat bar'); await x.p.getByRole('button', { name: 'More' }).click(); await x.p.getByRole('button', { name: /Correct what we read/ }).click(); await x.p.getByRole('button', { name: 'Save changes' }).click()
+  await x.p.getByRole('heading', { name: 'Compare the words first' }).waitFor(); await x.close()
+})
+test('something typed under "Something else" is saved without tapping Add', async () => {
+  const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar. Contains cashew nuts.' })); await x.tab('People'); await x.p.getByRole('button', { name: /Add a person/ }).click(); await x.still()
+  await x.p.getByPlaceholder('Name').fill('Tara'); await x.p.getByPlaceholder('For example, jaggery').fill('Cashews'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await x.still()
+  await x.tab('Home'); await open(x, 'Milk bar'); await x.p.locator('.answer').getByText(/Tara avoids cashews/).waitFor(); await x.close()
+})
+test('a practice pack says it is practice', async () => {
+  const x = await phone(); await x.p.getByRole('button', { name: /No pack near you/ }).click(); await x.p.locator('.samples button', { hasText: 'Butter biscuits' }).click()
+  await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 }); await x.p.getByText('Butter biscuits (practice)').first().waitFor()
+  await x.p.locator('.answer').getByText(/Contains.*wheat/i).waitFor(); await x.close()
+})
+test('it opens, and reads a new pack, without internet', async () => {
+  const x = await phone({ serviceWorkers: 'allow' })
+  await x.p.evaluate(() => navigator.serviceWorker.ready); await x.p.reload(); await x.p.waitForFunction(() => navigator.serviceWorker.controller)
+  const read = async (name) => { await x.tab('Scan'); await x.p.getByRole('button', { name: /No pack near you/ }).click(); await x.p.locator('.samples button', { hasText: name }).click(); await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 }); await x.p.getByText('only what the pack prints').waitFor(); await back(x); await x.still() }
+  await read('Salted chips'); await x.p.waitForTimeout(1500)
+  await x.p.context().setOffline(true); await x.p.goto(url); await x.p.getByText('Salted chips (practice)').first().waitFor(); await read('Butter biscuits'); await x.close()
+})
+test('an allergy is shown for the right person', async () => {
+  const x = await phone(); await kitchen(x); await open(x, 'Toned milk'); await x.p.locator('.answer').getByText('Asha avoids milk').waitFor()
+  assert.match(await x.p.locator('.answer').innerText(), /Kabir: nothing on the list is printed/); await x.close()
+})
+test('with nobody added, the allergens still come first', async () => {
+  const x = await phone(); await kitchen(x, one()); await open(x, 'Milk bar'); await x.p.locator('.answer').getByText('Contains milk and soy').waitFor(); await x.close()
+})
+test('"I ate this" chooses nobody, and warns the person who avoids it', async () => {
+  const x = await phone(); await kitchen(x); await open(x, 'Badam milk mix'); await x.p.getByRole('button', { name: 'I ate this' }).click()
+  const box = x.p.getByRole('dialog'), asha = box.getByRole('button', { name: 'Asha' }); assert.equal(await asha.getAttribute('aria-pressed'), 'false')
+  await box.getByRole('button', { name: 'I ate this much' }).click(); await box.getByRole('alert').getByText('Choose who had it').waitFor(); await asha.click(); await box.getByRole('alert').getByText('Asha avoids milk').waitFor(); await x.close()
+})
+test('a photo with no words gives help, never an answer', async () => {
+  const x = await phone(); await x.tab('Scan')
+  const blank = Buffer.from(await x.p.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 800; const g = c.getContext('2d'); g.fillStyle = '#998877'; g.fillRect(0, 0, 600, 800); return c.toDataURL('image/png').split(',')[1] }), 'base64')
+  await x.p.locator('.scan input[type=file]').setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: blank })
+  await x.p.getByRole('alert').getByText(/could not read this photo|print is too small/).waitFor({ timeout: 60000 }); await x.close()
+})
+test('a blurry photo can wait on the shelf, and is read again in its place', async () => {
+  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Tree nuts'] }])); await x.tab('Scan'); const scan = x.p.locator('.scan input[type=file]')
+  await scan.setInputFiles(await picture(x, 'img/b-salted.webp', 14)); await x.p.getByRole('alert').getByText('Nothing is checked for Tara yet.').waitFor({ timeout: 60000 })
+  await x.p.getByRole('button', { name: 'Save it as not read' }).click(); await x.p.locator('.shelf button', { hasText: /read yet/i }).click()
+  assert.doesNotMatch(await x.p.locator('.answer').innerText(), /nothing on the list/i)
+  await x.p.getByRole('button', { name: 'Photograph it again' }).click(); await scan.setInputFiles(await picture(x, 'img/b-salted.webp'))
+  await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 }); await x.p.locator('.answer').getByText(/May contain nuts/).waitFor()
+  assert.deepEqual((await saved(x)).packs.map((p) => !!p.text.trim()), [true, true]); await x.close()
+})
+test('damaged data is put aside, not lost and not shown as an empty avoid list', async () => {
+  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }]))
+  await x.p.waitForTimeout(300); await x.p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('whats-inside-app'); r.onsuccess = () => { const t = r.result.transaction('rest', 'readwrite'); t.objectStore('rest').put({ people: [{ id: 'k', name: 'Tara' }] }, 'state'); t.oncomplete = () => { r.result.close(); ok() } } }))
+  await x.p.reload(); await x.tab('Settings'); await x.p.getByRole('alert').getByText('We could not open what was saved here before').waitFor()
+  assert.match((await saved(x)).old, /Tara.*|Milk bar/); await x.close()
+})
+test('a phone database that does not answer is asked again, and a refusal is said out loud', async () => {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }), p = await c.newPage()
+  await p.addInitScript(() => { const f = IDBFactory.prototype.open; let n = 0; IDBFactory.prototype.open = function (...a) { if (location.search === '?never' || n++) return location.search === '?never' ? {} : f.apply(this, a); return {} } })
+  await p.goto(url); await p.getByRole('heading', { name: 'What are you holding?' }).waitFor({ timeout: 15000 }); assert.equal(await p.getByText('We could not open what is saved').count(), 0)
+  await p.goto(url + '?never'); await p.getByRole('alert').getByText('We could not open what is saved').waitFor({ timeout: 15000 }); await c.close()
+})
+test('two open windows never write an old kitchen over a new one', async () => {
+  const x = await phone(), q = await x.p.context().newPage(); await q.goto(url); await q.getByRole('heading', { name: 'What are you holding?' }).waitFor()
+  await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await q.getByRole('button', { name: /Checking for Tara/ }).waitFor()
+  await q.locator('nav.tabs').getByText('Settings').click(); await q.getByRole('button', { name: 'Dark' }).click()
+  await q.locator('nav.tabs').getByText('People').click(); await q.waitForTimeout(400); await q.getByRole('button', { name: /Add a person/ }).click(); await q.waitForTimeout(400); await q.getByPlaceholder('Name').fill('Dev'); await q.getByRole('button', { name: 'Save', exact: true }).click(); await q.getByText('Dev').first().waitFor(); await q.waitForTimeout(400)
+  assert.deepEqual((await saved(x)).rest.people.map((p) => p.name), ['Tara', 'Dev']); await x.close()
+})
+test('an old copy never takes away something a person avoids now', async () => {
+  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk', 'Fish'] }])); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await x.p.waitForTimeout(300)
+  assert.deepEqual((await saved(x)).rest.people[0].avoids, ['Milk', 'Fish']); await x.close()
+})
+test('history keeps one card for a pack, and remembers what the person thought of it', async () => {
+  const x = await phone(); await kitchen(x); await x.p.getByRole('button', { name: 'History' }).click(); await x.still(); const card = x.p.locator('.lives > li', { hasText: 'Salted chips' })
+  assert.equal(await card.count(), 1); await card.getByRole('button', { name: 'No', exact: true }).click(); await card.getByRole('button', { name: 'Not great' }).click(); await card.getByRole('button', { name: 'See the answer' }).click()
+  await x.p.getByText('You said you would not buy this again.').waitFor(); await x.p.waitForTimeout(300); const k = await saved(x); assert.equal(k.rest.buy['salted chips'], 'no'); assert.equal(k.rest.eaten.find((e) => e.name === 'Salted chips').feel, 'bad')
+  await back(x); await x.p.getByRole('button', { name: 'Gone', exact: true }).click(); await x.p.locator('.lives').getByText('Finished').first().waitFor(); await x.p.getByRole('button', { name: /Put it back/ }).first().click(); await x.p.getByRole('dialog').getByRole('button', { name: /Put it back/ }).click(); await x.p.getByText('Back on your shelf').waitFor(); await x.close()
+})
+test('the sample kitchen says it is made up, and clearing it leaves everything real', async () => {
+  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Fish'] }])); await x.tab('Settings'); await x.p.getByRole('button', { name: /Add the sample kitchen/ }).click(); await x.p.getByText('These packs and people are made up.').waitFor(); await x.p.waitForTimeout(400)
+  let k = await saved(x); assert.deepEqual([k.packs.length, k.rest.people.length], [11, 3])
+  // a sample person someone made their own is not a sample any more
+  await x.tab('People'); await x.p.getByRole('button', { name: /Asha/ }).click(); await x.still(); await x.p.getByRole('button', { name: 'Soy', exact: true }).click(); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await x.still(); await x.tab('Home')
+  await x.p.getByRole('button', { name: 'Clear it' }).click(); await x.p.waitForTimeout(500); k = await saved(x); assert.deepEqual([k.packs.map((p) => p.name), k.rest.people.map((p) => p.name).sort(), k.rest.eaten.length], [['Milk bar'], ['Asha', 'Tara'], 0])
+  assert.equal(await x.p.getByText('are made up').count(), 0); await x.p.getByRole('button', { name: 'Undo' }).click(); await x.p.waitForTimeout(400); assert.equal((await saved(x)).packs.length, 11); await x.close()
+})
+test('delete everything really does, after asking', async () => {
+  const x = await phone(); await kitchen(x); await x.tab('Settings'); await x.p.getByRole('button', { name: /Delete everything/ }).click(); await x.p.getByRole('button', { name: 'Delete now' }).click()
+  await x.p.getByRole('heading', { name: 'Who eats at your home?' }).waitFor(); await x.p.waitForTimeout(400); const k = await saved(x); assert.deepEqual([k.packs.length, k.rest.people.length, k.rest.log.length], [0, 0, 0]); await x.close()
+})
+test('the camera and an upload are side by side, and a computer uses its own camera', async () => {
+  const x = await phone(); await x.tab('Scan'); const kind = async (name) => { const c = x.p.waitForEvent('filechooser'); await x.p.getByRole('button', { name }).click(); return (await c).element().getAttribute('capture') }
+  assert.equal(await kind(/Photograph the back/), 'environment'); assert.equal(await kind('Upload a photo'), null); await x.close()
+  const y = await phone({ hasTouch: false, isMobile: false, viewport: { width: 1280, height: 800 }, permissions: ['camera'] }); await y.tab('Scan'); await y.p.getByRole('button', { name: /Photograph the back/ }).click()
+  await y.p.getByRole('status').getByText(/Move closer|Looks sharp|Hold still|Too/).waitFor(); await y.p.getByRole('button', { name: 'Take the photo' }).click(); await y.p.getByText('Not checked yet').waitFor(); await y.close()
+})
+test('a barcode is read on phones that cannot do it themselves', async () => {
+  const x = await phone(); await x.p.evaluate(() => { delete window.BarcodeDetector })
+  // EAN-13 of a made-up product, drawn here
+  const buffer = Buffer.from(await x.p.evaluate(() => { const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'], R = L.map((s) => s.replace(/./g, (c) => 1 - c)), G = R.map((s) => [...s].reverse().join('')), d = '8901234567890', bits = '101' + [...d.slice(1, 7)].map((n, i) => (['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'][+d[0]][i] === 'L' ? L : G)[+n]).join('') + '01010' + [...d.slice(7)].map((n) => R[+n]).join('') + '101'; const c = document.createElement('canvas'); c.width = 800; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 800, 400); g.fillStyle = '#000'; [...bits].forEach((b, i) => +b && g.fillRect(100 + i * 6, 60, 6, 280)); return c.toDataURL().split(',')[1] }), 'base64')
+  await x.p.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, body: '' })); await x.p.getByRole('button', { name: 'Barcode', exact: true }).click()
+  await x.p.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer }); await x.p.getByText('No match found').waitFor({ timeout: 15000 })
+  assert.equal(await x.p.getByRole('dialog').getByRole('textbox').inputValue(), '8901234567890'); assert.deepEqual(x.errors.splice(0), ['left the phone: world.openfoodfacts.org']); await x.close()
+})
+test('every screen works for screen readers, in light and dark, and fits small phones', async () => {
+  const x = await phone(); await kitchen(x); const axe = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8'), wrong = []
+  const look = async (at) => { await x.p.waitForTimeout(450); await x.p.evaluate(axe); for (const v of await x.p.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag22aa'] })).violations.map((v) => v.id + ' ' + v.nodes[0].target))) wrong.push(`${at}: ${v}`)
+    for (const width of [320, 390]) { await x.p.setViewportSize({ width, height: 700 }); if (await x.p.evaluate(() => [...document.querySelectorAll('main, .view')].some((e) => e.scrollWidth > innerWidth + 1))) wrong.push(`${at} is wider than ${width}`) } }
+  for (const theme of ['Light', 'Dark']) { await x.tab('Settings'); await x.p.getByRole('button', { name: theme, exact: true }).click(); await look('settings ' + theme); for (const t of ['Home', 'My food', 'People']) { await x.tab(t); await look(t + theme) } await x.tab('Home'); await x.p.getByRole('button', { name: 'History' }).click(); await x.still(); await look('history ' + theme); await back(x); await x.tab('Home'); await open(x, 'Masala chips'); await look('result ' + theme); await back(x); await x.tab('Scan'); await look('scan ' + theme); await back(x) }
+  assert.deepEqual(wrong, []); await x.close()
+})
+})

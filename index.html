@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>What’s Inside?</title>
+  <meta name="description" content="Photograph a food pack. See the warnings, the date and the numbers, made big and checked for your family." />
+  <meta name="theme-color" content="#0f3d2b" />
+  <link rel="icon" href="logo-small.svg" type="image/svg+xml" />
+  <style>
+    /* shown until the app itself has loaded. Phones only: a computer shows the app inside a drawn phone */
+    body { margin: 0; background: #0f3d2b; }
+    @media (max-width: 639px) {
+      .boot { min-height: 100vh; background: #f7f8f0; } .boot[data-dark] { background: #0c1712; }
+      .boot div { box-sizing: border-box; height: 300px; padding: 96px 16px 16px; display: grid; grid-template-columns: 2fr 1fr; gap: 10px; background: #0f3d2b; }
+      .boot i { display: block; border-radius: 24px; background: #2b5745; } .boot b { display: block; height: 140px; margin: 16px; border-radius: 24px; background: #ebeedd; } .boot[data-dark] b { background: #15241c; }
+    }
+  </style>
+  <link rel="manifest" href="app.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="What’s Inside" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+</head>
+<body><div id="root"><div class="boot" role="status" aria-label="Loading"><div><i></i><i></i></div><b></b><b></b><b></b></div></div>
+<script>try { if (JSON.parse(localStorage.getItem('whats-inside-look')).theme === 'dark') document.querySelector('.boot').dataset.dark = '' } catch {}</script><script type="module" src="/src/main.tsx"></script></body>
+</html>

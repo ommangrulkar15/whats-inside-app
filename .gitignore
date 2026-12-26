@@ -1,0 +1,5 @@
+node_modules
+dist
+.claude
+# private photos of a real kitchen, never publish
+real-test

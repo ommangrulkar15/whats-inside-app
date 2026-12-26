@@ -1,0 +1,400 @@
+// Reads label text. Rule for every function here: report only what is printed, and when unsure say so.
+
+export type FindKind = 'contains' | 'may' | 'unsure'
+export type Find = { avoid: string; kind: FindKind; word: string }
+export type Nutrition = Partial<Record<'kcal' | 'sugar' | 'added' | 'fat' | 'satfat' | 'carbs' | 'protein' | 'fibre' | 'sodium', number>>
+
+/** Every way we know a thing can be printed. Add words here; never guess in the UI. */
+export const AVOID: Record<string, string[]> = {
+  Milk: ['दूध', 'दुध', 'dairy', 'पनीर', 'घी', 'तूप', 'दही', 'मक्खन', 'लोणी', 'खोया', 'मावा', 'milk', 'milk solids', 'butter', 'buttermilk', 'cheese', 'paneer', 'ghee', 'curd', 'dahi', 'yogurt', 'yoghurt', 'cream', 'whey', 'casein', 'caseinate', 'sodium caseinate', 'lactose', 'khoya', 'mawa'],
+  Peanuts: ['मूंगफली', 'मूँगफली', 'शेंगदाणे', 'शेंगदाणा', 'peanut', 'peanuts', 'groundnut', 'groundnuts', 'moongphali', 'arachis'],
+  'Tree nuts': ['नट्स', 'बादाम', 'बदाम', 'काजू', 'अखरोट', 'अक्रोड', 'पिस्ता', 'nut', 'nuts', 'tree nut', 'tree nuts', 'almond', 'almonds', 'badam', 'cashew', 'cashews', 'kaju', 'walnut', 'walnuts', 'akhrot', 'pistachio', 'pistachios', 'pista', 'hazelnut', 'hazelnuts', 'pecan', 'macadamia'],
+  Wheat: ['गेहूं', 'गेहूँ', 'गहू', 'गव्हाचे', 'आटा', 'मैदा', 'सूजी', 'रवा', 'wheat', 'atta', 'maida', 'suji', 'sooji', 'rava', 'semolina', 'gluten', 'dalia', 'couscous', 'seitan'],
+  Soy: ['सोया', 'सोयाबीन', 'soy', 'soya', 'soybean', 'soybeans', 'soyabean', 'soyabeans', 'tofu'],
+  Egg: ['अंडा', 'अंडे', 'अंडी', 'egg', 'eggs', 'albumen', 'albumin', 'mayonnaise', 'lysozyme'],
+  Fish: ['मछली', 'मासे', 'fish', 'anchovy', 'anchovies', 'tuna', 'salmon', 'sardine', 'sardines'],
+  Shellfish: ['झींगा', 'कोळंबी', 'crustacean', 'crustaceans', 'shellfish', 'prawn', 'prawns', 'shrimp', 'crab', 'lobster', 'mollusc', 'molluscs'],
+  Sesame: ['तिल', 'तीळ', 'sesame', 'til', 'gingelly', 'tahini'],
+  Mustard: ['सरसों', 'मोहरी', 'mustard', 'sarson', 'rai'],
+  'Onion and garlic': ['प्याज', 'कांदा', 'लहसुन', 'लसूण', 'onion', 'onions', 'garlic'],
+  'Palm oil': ['पाम', 'पामोलीन', 'palm', 'palmolein', 'palm oil', 'palm kernel'],
+  Maida: ['मैदा', 'maida', 'refined wheat flour'],
+  Meat: ['मांस', 'चिकन', 'मटन', 'meat', 'chicken', 'mutton', 'lamb', 'beef', 'pork', 'bacon', 'ham', 'lard', 'tallow', 'animal fat', 'gelatin', 'gelatine'],
+  Honey: ['शहद', 'मध', 'honey'],
+}
+export const ALLERGENS = ['Milk', 'Peanuts', 'Tree nuts', 'Wheat', 'Soy', 'Egg', 'Fish', 'Shellfish', 'Sesame', 'Mustard']
+export const CHOICES = ['Onion and garlic', 'Palm oil', 'Maida']
+
+/** Words that look like a match but are a different food. */
+const NOT: Record<string, RegExp> = {
+  Milk: /\bnon[- ]dairy\b|\b(coconut|almond|soya?|oat|rice|cashew) (milk|cream|yogh?urt|curd)\b|\b(peanut|cocoa|shea|almond|cashew|nut) butter\b|\bcream of tartar\b|\bcream crackers?\b/g,
+  'Tree nuts': /\bground nuts?\b|\bcoco nuts?\b/g,
+  Meat: /\b(?:soya?|plant[- ]based|vegan|veg|mock|coconut) (?:meat|chicken|mutton|ham)\b|\b(?:meat|chicken|mutton) (?:curry )?masala\b|\bbutton\b/g,
+}
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const clean = (t: string) => t.toLowerCase().replace(/[‐-–—]/g, '-').replace(/\s+/g, ' ')
+
+const MAY = /may (?:also )?contain|might contain|traces? of|(?:same|shared) (?:facility|factory|equipment|line)|(?:facility|factory|plant|line|equipment) (?:that|which|where|also)|also (?:handles?|process(?:es)?|packs?)/g
+
+/** The same pack is checked many times on one screen, so an answer is remembered by its exact words. */
+const remember = <R>(work: (text: string, of: string) => R) => { const known = new Map<string, R>(); return (text: string, of = '') => { const k = of + '\n' + text; if (!known.has(k)) { if (known.size > 800) known.clear(); known.set(k, work(text, of)) } return known.get(k)! } }
+// Packs and photo reading often lose a space: "Wheatflour", "Cashewnuts", "wholewheat".
+const PRE = '(?:whole|skimmed|skim|toned|refined|roasted|salted|dried|fried|fresh|pure)?'
+const POST = '(?:flour|fat|powder|solids?|oil|nuts?|starch|protein|paste|seeds?|meal|shake|cheese)?'
+const HINDI = /[\u0900-\u097f]/
+const RES = new Map<string, RegExp>()
+const wordRe = (w: string) => { let r = RES.get(w); if (!r) RES.set(w, (r = makeRe(w))); r.lastIndex = 0; return r }
+const makeRe = (w: string) => HINDI.test(w) ? new RegExp(`(?<![\\p{L}\\p{M}])${w}(?![\\p{L}\\p{M}])`, 'gu') : new RegExp(`(?<![a-z])${PRE}${esc(w)}${w === 'butter' ? '' : POST}(?![a-z])`, 'g')
+const ALL_KNOWN = [...new Set(Object.values(AVOID).flat())], KNOWN = () => ALL_KNOWN, IS_KNOWN = new Set(ALL_KNOWN)
+
+/** The stretches of text that are "may contain" sentences. */
+function mayRanges(t: string): [number, number][] {
+  const out: [number, number][] = []
+  for (const m of t.matchAll(MAY)) {
+    const from = m.index!
+    const rest = t.slice(from)
+    // ends at a full stop, or where a plain statement begins
+    const body = rest.slice(m[0].length), stop = body.search(/\.(?=\s|$)|\bcontains\b|\bingredients?\b|\bnutrition/)
+    let end = stop < 0 ? body.length : stop
+    // "milk, soy; nuts" is still one list. Anything else after ";" is not, so it keeps its stronger "contains"
+    const parts = body.slice(0, end).split(';')
+    let len = parts[0].length
+    for (const p of parts.slice(1)) { if (!p.split(/,|&|\band\b|\bor\b/).every((x) => !x.trim() || KNOWN().includes(x.trim()))) break; len += p.length + 1 }
+    end = len
+    out.push([from, from + m[0].length + end])
+  }
+  return out
+}
+
+function oneAway(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  const s = a.length > b.length ? [i + 1, i] : a.length < b.length ? [i, i + 1] : [i + 1, i + 1]
+  return a.slice(s[0]) === b.slice(s[1])
+}
+
+/** Letters a camera mixes up share one shape: "mllk" and "m1lk" look like "milk", "wheal" like "wheat", "egq" like "egg". */
+const shape = (w: string) => w.replace(/rn/g, 'm').replace(/[il1!|jt]/g, 'l').replace(/0/g, 'o').replace(/[gq9]/g, 'g').replace(/[ce]/g, 'c').replace(/[bh8]/g, 'b').replace(/5/g, 's').replace(/[uvy]/g, 'u')
+/** Real words that only share a shape with something to avoid. */
+const REAL = new Set(['meal', 'dahl', 'luna', 'ill', 'lit', 'till', 'rat', 'me at'])
+/** The words of the warning sentences: "Contains …" and "May contain …". */
+function warningWords(t: string): string[] {
+  return [...t.matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => m[1].split(/\b(?:nutrition|ingredients?|net|mfd|mfg|best|use|store|batch|mrp)\b/)[0].match(/[a-z0-9]{3,}/g) ?? [])
+}
+/** Words in a warning that stop short: "Contains Wheat & Nu". The rest is in a fold, or off the photo. */
+const SMALL = new Set('a an as al be by co do eg en et id in is it me no of on or pro so to us we'.split(' '))
+const cutWords = (t: string) => [...t.matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => m[1].match(/(?<=(?:^|,|&|\band|\bor)\s*)[a-z]{2,}/g) ?? []).filter((x) => !SMALL.has(x) && !COMMON.has(x))
+const warnSet = remember((t) => new Set(warningWords(t))), tokens = remember((t) => [...new Set(t.match(/[a-z0-9|!]+/g) ?? [])]), shapeOf = remember(shape)
+/** A word that is probably a misread name of this food, or null. */
+function misread(t: string, words: string[]): string | null {
+  const latin = words.filter((w) => !HINDI.test(w) && !w.includes(' ')), warn = warnSet(t), toks = tokens(t)
+  const cut = cutWords(t).find((x) => !IS_KNOWN.has(x) && latin.some((w) => w.length > x.length && w.startsWith(x))); if (cut) return cut
+  for (const tok of toks) {
+    if (tok.length < 3 || IS_KNOWN.has(tok) || REAL.has(tok) || !/[a-z]/.test(tok)) continue
+    // three letters are too few to trust outside a warning sentence: shine reads as "lil" all the time
+    if (latin.some((w) => w.length > (warn.has(tok) || /\d/.test(tok) ? 2 : 3) && shapeOf(w) === shapeOf(tok))) return tok
+    // inside a warning sentence every word should be a food, so one wrong letter is enough to ask
+    if (latin.some((w) => w.length >= (warn.has(tok) ? 4 : 6) && oneAway(tok, w)) && !COMMON.has(tok)) return tok
+  }
+  // "pean ut", "mil k": the gap is only in the reading
+  for (const m of t.matchAll(/(?<![a-z])(?=([a-z]+) ([a-z]+)(?![a-z]))/g)) { const w = m[1] + m[2]; if (w.length >= 4 && !REAL.has(`${m[1]} ${m[2]}`) && !IS_KNOWN.has(m[1]) && !IS_KNOWN.has(m[2]) && latin.includes(w)) return `${m[1]} ${m[2]}` }
+  return null
+}
+/** Words that belong in a warning sentence without naming an allergen. */
+const COMMON = new Set('and the with from for serve serves serving servings approx approximate approximately value values nutrition nutritional information typical daily rda allowance energy per pack amount recommended may contain contains containing traces trace products product derivatives solids solid added permitted natural nature identical artificial synthetic food colour colours color colors flavour flavours flavor flavoring flavouring substances substance class preservative preservatives antioxidant antioxidants emulsifier emulsifiers acidity regulator stabiliser stabilisers thickener raising agent agents caffeine sulphite sulphites sulfite sulfites celery lupin sweetener sweeteners caloric sugar salt vitamin vitamins mineral minerals iron cereal cereals barley oats oat rye fruit fruits juice other others also buffalo cow sheep goat flour powder protein lecithin ins source high low fat oil edible vegetable masala spices condiments cocoa coconut rice corn maize total per cent only not less than more this pack package allergen allergens information equivalent addition substitute advice bran fibre starch malt extract lactose free egg'.split(' '))
+/** Words in the warning sentences that we could not make sense of. They may be a food, so the app says so. */
+export const unclear: (text: string) => string[] = remember((text) => {
+  const t = clean(text), known = new Set(KNOWN().flatMap((w) => w.split(' ')))
+  const w = [...new Set(warningWords(t))].filter((x) => /^[a-z0-9]+$/.test(x) && /[a-z]/.test(x) && !/^\d+(g|mg|ml|kcal)?$/.test(x) && !known.has(x) && !COMMON.has(x) && ![...COMMON].some((c) => c.length > 8 && oneAway(x, c)) && ![...known].some((k) => k.length > 2 && wordRe(k).test(x))
+    // probably a food we know: check() already asks the people who avoid it
+    && !Object.values(AVOID).some((l) => misread(`contains ${x}.`, l)))
+  return w.slice(0, 6)
+})
+
+/** Groups that hold several foods, and the words that could mean any of them. Someone who types "cashew" does not avoid almonds. */
+const ANY: Record<string, string[]> = { 'Tree nuts': ['nut', 'nuts', 'tree nut', 'tree nuts', 'नट्स'], Fish: ['fish', 'मछली', 'मासे'], Shellfish: ['shellfish', 'crustacean', 'crustaceans', 'mollusc', 'molluscs'], Meat: ['meat', 'मांस'], 'Onion and garlic': [] }
+const SAME = [['almond', 'badam', 'बादाम', 'बदाम'], ['cashew', 'kaju', 'काजू'], ['walnut', 'akhrot', 'अखरोट', 'अक्रोड'], ['pistachio', 'pista', 'पिस्ता'], ['prawn', 'shrimp', 'झींगा', 'कोळंबी'], ['anchovy', 'anchovies'], ['chicken', 'चिकन'], ['mutton', 'lamb', 'मटन'], ['gelatin', 'gelatine'], ['onion', 'प्याज', 'कांदा'], ['garlic', 'लहसुन', 'लसूण']]
+const MEAN: Record<string, string[]> = { nut: ['Tree nuts', 'Peanuts'], nuts: ['Tree nuts', 'Peanuts'], seafood: ['Fish', 'Shellfish'], 'dry fruits': ['Tree nuts'], 'dry fruit': ['Tree nuts'] }
+const GRAIN = ['barley', 'rye', 'malt', 'oats']
+/** One and many: "egg" and "eggs", "berry" and "berries". */
+const forms = (w: string) => { const o = w.replace(/ies$/, 'y').replace(/(?<=[^s])s$/, ''); return [...new Set([w, o, o + 's', ...(o.endsWith('y') ? [o.slice(0, -1) + 'ies'] : [])])] }
+/** What a pack prints about one thing to avoid: one of our groups, or anything a person typed. */
+export const check: (text: string, avoid: string) => Find | null = remember((text, avoid) => {
+  if (AVOID[avoid]) return look(text, avoid, avoid, AVOID[avoid])
+  const q = avoid.toLowerCase().trim(); if (!q) return null
+  const own = forms(q), alike = [...own, ...SAME.filter((l) => l.some((w) => own.includes(w))).flat().flatMap(forms)]
+  const groups = MEAN[q] ?? Object.keys(AVOID).filter((k) => own.includes(k.toLowerCase()) || AVOID[k].some((w) => own.includes(w)))
+  const words = (g: string) => !ANY[g] || MEAN[q] || own.some((w) => w === g.toLowerCase() || ANY[g].includes(w)) ? AVOID[g] : [...alike, ...ANY[g]]
+  const all = [look(text, avoid, '', q === 'gluten' ? [...alike, ...GRAIN] : alike), ...groups.map((g) => look(text, avoid, g, words(g)))]
+  return all.filter((f) => !!f).sort((a, b) => RANK[b.kind] - RANK[a.kind])[0] ?? null
+})
+/** The most serious kind wins. */
+function look(text: string, avoid: string, group: string, words: string[]): Find | null {
+  let t = clean(text)
+  const not = NOT[group]
+  if (not) t = t.replace(not, (m) => '~'.repeat(m.length))
+  const ranges = mayRanges(t)
+  let may: Find | null = null
+  for (const w of [...words].sort((a, b) => b.length - a.length)) {
+    // looking for the letters first is far quicker than the full pattern
+    if (!t.includes(w)) continue
+    for (const m of t.matchAll(wordRe(w))) {
+      const i = m.index!
+      // "egg free", "free from egg", "no egg": the pack says it is not there
+      if (/^[ -]free\b/.test(t.slice(i + m[0].length)) || /(free from|free of|does not contain|contains no|\bno|without)( added)? $/.test(t.slice(0, i))) continue
+      if (/^\s*(रहित|मुक्त|नहीं)/.test(t.slice(i + m[0].length))) continue
+      const line = HINDI.test(w) ? t.slice(t.lastIndexOf('।', i) + 1).split(/[।.]/)[0] : ''
+      if (/सकत[ािीे]|शकत[ोाीे]/.test(line) || ranges.some(([a, b]) => i >= a && i < b)) may ??= { avoid, kind: 'may', word: w }
+      else return { avoid, kind: 'contains', word: w }
+    }
+  }
+  if (may) return may
+  // "nuts" alone can include peanuts
+  if (group === 'Peanuts' && /(?<![a-z])nuts?(?![a-z])/.test(t)) return { avoid, kind: 'may', word: 'nuts' }
+  // a photo can misread a letter or split a word: never stay silent about it
+  const odd = misread(t, group === 'Peanuts' ? [...words, 'nuts'] : words)
+  if (odd) return { avoid, kind: 'unsure', word: odd }
+  return null
+}
+
+/** Looks for whatever someone types: a food group, any name we know for it, or part of a word. */
+export function search(text: string, query: string): Find | null {
+  const q = query.toLowerCase().trim()
+  if (!q) return null
+  const groups = Object.keys(AVOID).filter((k) => k.toLowerCase().includes(q) || AVOID[k].some((w) => w === q || (q.length > 2 && w.startsWith(q))))
+  const hit = checkAll(text, groups)[0]
+  if (hit) return hit
+  const t = clean(text), i = t.search(new RegExp(`(?<![a-z])${esc(q)}`))
+  if (i < 0) return null
+  const word = t.slice(i).match(/^[a-z0-9-]+(?: [a-z]+)?/)?.[0] ?? q
+  return { avoid: query, kind: mayRanges(t).some(([a, b]) => i >= a && i < b) ? 'may' : 'contains', word: q.includes(' ') ? q : word.split(' ')[0] }
+}
+
+const RANK: Record<FindKind, number> = { contains: 3, may: 2, unsure: 1 }
+export const checkAll = (text: string, avoids: string[]) =>
+  avoids.map((a) => check(text, a)).filter((f): f is Find => !!f).sort((a, b) => RANK[b.kind] - RANK[a.kind])
+
+// ---------- numbers ----------
+const num = (t: string, label: string, unit: string): number | undefined => {
+  const n = '(\\d+(?:[.,]\\d+)?)', named = t.match(new RegExp(`(?:${label}) ?[([] ?(${unit}) ?[)\\]][ :|-]{0,8}<?\\s*${n}(?=[*]?(?: |$))`))
+  // "Protein (g) 6.5" is as common as "Protein 6.5 g"
+  const m = named ? [named[0], named[2], named[1]] : t.match(new RegExp(`(?:${label})[^0-9<]{0,24}<?\\s*${n}\\s*(${unit})\\b`))
+  if (!m) return
+  if (/^0\d/.test(m[1])) return // "08 g" is a lost decimal point, not 8
+  const v = parseFloat(m[1].replace(',', '.'))
+  return m[2] === 'mg' && unit !== 'mg' ? v / 1000 : v
+}
+export function readNutrition(text: string): Nutrition {
+  const t = clean(text)
+  const n: Nutrition = {
+    kcal: num(t, 'energy|calories', 'kcal'),
+    sugar: num(t, 'total sugars?|of which sugars?|(?<!added )sugars?', 'g'),
+    added: num(t, 'added sugars?', 'g'),
+    fat: num(t, 'total fat|(?<![a-z] )\\bfat', 'g'),
+    satfat: num(t, 'saturated(?: fat(?:ty acids)?)?|saturates', 'g'),
+    carbs: num(t, 'carbohydrates?', 'g'),
+    protein: num(t, 'protein', 'g'),
+    fibre: num(t, 'fib(?:re|er)', 'g'),
+  }
+  const mg = num(t, 'sodium', 'mg')
+  const g = mg === undefined ? num(t, 'sodium', 'g') : undefined
+  n.sodium = mg ?? (g === undefined ? undefined : g * 1000)
+  // a part cannot be larger than its whole, and 100 g cannot hold more than 100 g: then we misread, so leave it blank
+  if (n.sugar !== undefined && n.added! > n.sugar) delete n.added
+  if (n.fat !== undefined && n.satfat! > n.fat) delete n.satfat
+  for (const k in n) { const v = n[k as keyof Nutrition]; if (v === undefined || (k === 'kcal' ? v > 950 : k === 'sodium' ? v > 40000 : v > 100)) delete n[k as keyof Nutrition] }
+  return n
+}
+/** Drops lines that are only shine and creases. A line with a warning or a known food word always stays. */
+export function tidy(text: string): string {
+  const known = new RegExp(`(?<![a-z])(${[...new Set(Object.values(AVOID).flat())].map(esc).join('|')})(?![a-z])`)
+  return text.split('\n').map((l) => l.replace(/[|_~»«•“”<>\\]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l, i, all) => {
+    const t = clean(l)
+    // "Colour (INS" / "160a).": the end of a bracket the line above left open
+    if (i && /\([^)]*$/.test(all[i - 1]) && /^[\w ,.-]{1,12}\)/.test(l)) return true
+    // the size, and whatever comes right after a warning: it may be its last word
+    if (/\bnet\b.{0,12}\d/.test(t) || (i && /contain|traces/i.test(all[i - 1]) && /[a-z]{2}/.test(t))) return true
+    if (known.test(t) || new RegExp(MAY.source).test(t) || /\d{1,2}[./-]\d{1,2}[./-]\d{2}/.test(t)) return true
+    const words = t.match(/[a-z]{3,}/g) ?? [], solid = (t.match(/[a-z0-9]/g) ?? []).length / Math.max(1, t.replace(/ /g, '').length)
+    return solid > 0.7 && words.some((w) => w.length > 3 && /[aeiouy]/.test(w))
+  }).map((l) => l.replace(/^([a-z]{1,2}|[^\w(*^†‡#]+) (?=[A-Z])/, '').replace(/[\s/—–-]+$/, '')).join('\n')
+}
+/** Salt is sodium x 2.5. WHO suggests under 5 g of salt a day. */
+export const salt = (sodiumMg: number) => (sodiumMg * 2.5) / 1000
+export const saltShare = (sodiumMg: number) => Math.round((salt(sodiumMg) / 5) * 100)
+
+// ---------- dates ----------
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const iso = (y: number, m: number, d: number): string | null => {
+  const yy = y < 100 ? 2000 + y : y
+  const last = new Date(Date.UTC(yy, m, 0)).getUTCDate()
+  if (m < 1 || m > 12 || d < 1 || d > last || yy < 2015 || yy > 2060) return null
+  return `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+/** Indian packs print day first. A month and year alone means the last day of that month. */
+export function readDate(text: string): { iso: string; raw: string } | null {
+  const t = clean(text)
+  const label = t.match(/(use by|best before|expiry|expires|exp\.?|bb\.?)(?: date)?/g)
+  if (!label) return null
+  for (const m of t.matchAll(/(?:use by|best before|expiry|expires|exp\.?|bb\.?)(?: date)?[^0-9a-z]{0,6}/g)) {
+    const s = t.slice(m.index! + m[0].length, m.index! + m[0].length + 24)
+    const mon = MON.join('|')
+    const tries: [RegExp, (x: RegExpMatchArray) => string | null][] = [
+      [/^(\d{1,2})[ ./-](\d{1,2})[ ./-](\d{4}|\d{2})(?!\d)/, (x) => iso(+x[3], +x[2], +x[1])],
+      [new RegExp(`^(\\d{1,2})[ ./-]?(${mon})[a-z]*[ ./,-]*(\\d{4}|\\d{2})(?!\\d)`), (x) => iso(+x[3], MON.indexOf(x[2]) + 1, +x[1])],
+      [new RegExp(`^(${mon})[a-z]*[ ./,-]*(\\d{4}|\\d{2})(?!\\d)`), (x) => { const mm = MON.indexOf(x[1]) + 1, y = +x[2]; return iso(y, mm, new Date(Date.UTC(y < 100 ? 2000 + y : y, mm, 0)).getUTCDate()) }],
+      [/^(\d{1,2})[./-](\d{4})(?!\d)/, (x) => { const mm = +x[1], y = +x[2]; return mm > 12 ? null : iso(y, mm, new Date(Date.UTC(y, mm, 0)).getUTCDate()) }],
+    ]
+    for (const [re, f] of tries) {
+      const x = s.match(re)
+      const v = x && f(x)
+      if (x && v) return { iso: v, raw: (m[0] + x[0]).trim().toUpperCase() }
+    }
+  }
+  return null
+}
+export const todayIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)
+export const daysLeft = (day: string, today = todayIso()) => Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 864e5)
+
+// ---------- history ----------
+export type Did = 'scanned' | 'web' | 'typed' | 'sample' | 'ate' | 'finished' | 'threw' | 'deleted' | 'gone' | 'back'
+/** `at` is local time, "2026-12-24T19:40". Rows made from older data know only the day. */
+export type Event = { id: string; did: Did; at: string; name: string; img?: string; pack?: string; eat?: string; who?: string; amount?: string }
+export const stamp = (d = new Date()) => `${todayIso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+export const GROUPS = { all: null, scanned: ['scanned', 'web', 'typed', 'sample'], eaten: ['ate', 'finished'], removed: ['finished', 'threw', 'deleted', 'gone'] } satisfies Record<string, Did[] | null>
+const own = (img?: string) => img?.startsWith('data:')
+/** Photos are big, so a row never keeps a copy of one. The screen finds it on the pack. */
+const link = (img?: string) => (own(img) ? undefined : img)
+type P = { id: string; name: string; img?: string; source: string; added: string }
+type E = { id: string; name: string; img?: string; day: string; amount: string; who?: string; pack?: string }
+export const newRow = (p: P, at: string): Event => ({ id: `n-${p.id}`, did: p.source === 'photo' ? 'scanned' : (p.source as Did), at, name: p.name, img: link(p.img), pack: p.id })
+export const eatRow = (e: E, at: string): Event => ({ id: `e-${e.id}`, did: 'ate', at, name: e.name, img: link(e.img), pack: e.pack, eat: e.id, who: e.who, amount: e.amount })
+/** Newest first, the last 200 rows. Only the 20 newest removed packs keep their own photo, so storage does not fill up. */
+export function trim<T extends Event & { was?: { img?: string } }>(log: T[], max = 200, photos = 20): T[] {
+  let n = 0
+  return [...log].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, max).map((l) => (own(l.was?.img) && ++n > photos ? { ...l, was: { ...l.was, img: undefined } } : l))
+}
+/** History for data saved before there was a history: only what those packs and notes already say. */
+export const logFrom = (packs: P[], eaten: E[]): Event[] => trim([...eaten.map((e) => eatRow({ ...e, pack: e.pack ?? packs.find((p) => p.name === e.name && p.img === e.img)?.id }, e.day)), ...packs.map((p) => newRow(p, p.added))])
+export const dayName = (day: string, today = todayIso()) => day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : new Date(day + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) })
+export function byDay<T extends Event>(log: T[], show: keyof typeof GROUPS = 'all', today = todayIso()): [string, T[]][] {
+  const of: Did[] | null = GROUPS[show], out = new Map<string, T[]>()
+  for (const l of trim(log, Infinity)) if (!of || of.includes(l.did)) { const k = l.at.slice(0, 10); out.set(k, [...(out.get(k) ?? []), l]) }
+  return [...out].map(([d, l]) => [dayName(d, today), l])
+}
+
+// ---------- additives ----------
+export const INS: Record<string, [name: string, job: string]> = {
+  '100': ['Turmeric colour', 'Gives a yellow colour'], '102': ['Tartrazine', 'Gives a yellow colour'], '110': ['Sunset yellow', 'Gives an orange colour'],
+  '150': ['Caramel colour', 'Gives a brown colour'], '160': ['Carotene or paprika colour', 'Gives an orange colour'], '202': ['Potassium sorbate', 'Slows mould'],
+  '211': ['Sodium benzoate', 'Slows mould and yeast'], '223': ['Sodium metabisulphite', 'Keeps colour and slows spoiling. A sulphite'], '260': ['Acetic acid', 'Adds sourness, like vinegar'],
+  '282': ['Calcium propionate', 'Slows mould in bread'], '296': ['Malic acid', 'Adds sourness'], '300': ['Vitamin C', 'Slows browning'], '319': ['TBHQ', 'Slows oil from going stale'],
+  '320': ['BHA', 'Slows oil from going stale'], '321': ['BHT', 'Slows oil from going stale'], '322': ['Lecithin', 'Helps oil and water mix. Often from soy'], '330': ['Citric acid', 'Adds sourness'],
+  '331': ['Sodium citrate', 'Controls sourness'], '412': ['Guar gum', 'Thickens'], '415': ['Xanthan gum', 'Thickens'], '440': ['Pectin', 'Sets jam'], '471': ['Mono and diglycerides', 'Helps oil and water mix'],
+  '500': ['Baking soda', 'Makes dough rise'], '503': ['Ammonium carbonate', 'Makes biscuits rise'], '551': ['Silica', 'Stops powder from clumping'], '621': ['MSG', 'Makes savoury taste stronger'],
+  '627': ['Disodium guanylate', 'Makes savoury taste stronger'], '631': ['Disodium inosinate', 'Makes savoury taste stronger'], '635': ['Disodium ribonucleotides', 'Makes savoury taste stronger'],
+}
+export function readAdditives(text: string): { code: string; name?: string; job?: string }[] {
+  const out = new Map<string, { code: string; name?: string; job?: string }>()
+  for (const m of clean(text).matchAll(/\b(?:ins|e)[ -]?(\d{3,4})\b/g)) {
+    const i = INS[m[1]] ?? INS[m[1].slice(0, 3)]
+    out.set(m[1], { code: m[1], name: i?.[0], job: i?.[1] })
+  }
+  return [...out.values()]
+}
+/** The first printed ingredient: the largest by weight. */
+export function firstIngredient(text: string): string | null {
+  const m = text.replace(/\s+/g, ' ').match(/ingredients?\s*[:-]?\s*([^,.;[]{3,48})/i)
+  return m ? m[1].trim() : null
+}
+
+// ---------- the printed list, made flat ----------
+const MEANS: [RegExp, string][] = [
+  [/palmolein/i, 'Palmolein is palm oil'], [/maida|refined wheat flour/i, 'Maida is white wheat flour, with the bran removed'], [/\batta\b|whole wheat flour/i, 'Atta is whole wheat flour'],
+  [/iodi[sz]ed/i, 'Salt with iodine added'], [/rice bran/i, 'Oil from the outer layer of rice'], [/milk solids/i, 'Milk with the water taken out'], [/whey|casein/i, 'A part of milk'], [/ghee/i, 'Butter with the water taken out'],
+  [/cocoa butter/i, 'The fat of the cocoa bean. Not dairy butter'], [/cocoa (?:solids|mass|powder)/i, 'Ground cocoa beans'], [/lecithin/i, 'Helps oil and water mix'], [/invert (?:sugar|syrup)/i, 'Sugar in liquid form'],
+  [/maltodextrin/i, 'A powder made from starch'], [/ground ?nut/i, 'Groundnut is peanut'], [/tastemaker/i, 'The spice mix in the small sachet'], [/\byeast\b/i, 'Makes dough rise'], [/toned milk/i, 'Milk with some of the fat taken out'],
+]
+export type Item = { name: string; notes: string[] }
+const levels = (s: string) => (s.match(/[([]/g) ?? []).length - (s.match(/[)\]]/g) ?? []).length
+/** Cuts at commas that are not inside brackets. */
+function cut(s: string): string[] {
+  const out = ['']; let d = 0
+  for (const c of s) { if ('(['.includes(c)) d++; else if (')]'.includes(c)) d--; if (!d && (c === ',' || c === ';')) out.push(''); else out[out.length - 1] += c }
+  return out.map((x) => x.trim()).filter(Boolean)
+}
+function walk(s: string, within?: string): Item[] {
+  return cut(s).flatMap((x) => {
+    const groups: string[] = []; let base = '', d = 0
+    for (const c of x) { if (')]'.includes(c) && !--d) continue; if (d) groups[groups.length - 1] += c; else if (!'(['.includes(c)) base += c; if ('(['.includes(c) && !d++) groups.push('') }
+    const share = groups.filter((g) => /^[\d.]+ ?%$/.test(g.trim())), codes = groups.filter((g) => /^(?:(?:ins|e)[ -]?\d{3,4}[a-z]?[\s,&]*(?:and )?)+$/i.test(g.trim())), subs = groups.filter((g) => !codes.includes(g) && cut(g).length > 1)
+    const kept = groups.filter((g) => !share.includes(g) && !codes.includes(g) && !subs.includes(g)), name = [base.replace(/\s+/g, ' ').trim(), ...kept.map((g) => `(${g})`)].join(' ').trim()
+    const adds = readAdditives(`${base} ${codes.join(' ')}`).map((a) => (a.name ? `INS ${a.code} is ${a.name}. ${a.job}` : `INS ${a.code}. We do not know this one yet`))
+    return [{ name, notes: [...share, ...MEANS.filter(([re]) => re.test(name)).map((m) => m[1]), ...adds, ...(within ? [`Part of the ${within.toLowerCase()}`] : [])] }, ...subs.flatMap((g) => walk(g, base.trim()))]
+  })
+}
+/** One line for each printed ingredient, and the printed warnings. Empty when the print cannot be split without guessing. */
+/** "Ingredients", also when the edge of the photo cut its first letters off. */
+export const HEAD = /(?:\bingredients?|\b[a-z]{0,6}dients)\b\s*[:-]?\s*/i
+export function flatLabel(text: string): { items: Item[]; warnings: string[] } {
+  const t = text.replace(/\s+/g, ' ').trim(), low = clean(t), head = t.match(HEAD)
+  let items: Item[] = []
+  if (head) {
+    const rest = t.slice(head.index! + head[0].length), end = [...rest.matchAll(/\.(?=\s|$)|\b(?:may (?:also )?contain|contains|allergen|nutrition|net (?:wt|weight|qty)|use by|best before|mfd)\b/gi)].find((m) => !levels(rest.slice(0, m.index!)))
+    const list = rest.slice(0, end?.index ?? rest.length)
+    if (!levels(list)) items = walk(list)
+  }
+  const found: [number, number][] = [...mayRanges(low).map(([a, b]): [number, number] => [/^m(ay|ight)/.test(low.slice(a)) ? a : /^.*\. |/.exec(low.slice(0, a))![0].length, b])]
+  for (const m of low.matchAll(/(?<!not )\bcontains(?! no\b)[^.]{2,90}/g)) if (!found.some(([a, b]) => m.index! >= a && m.index! < b)) found.push([m.index!, m.index! + m[0].split(/ (?:may|might) (?:also )?contain| ingredients?\b| nutrition/)[0].length])
+  const warnings = found.filter(([a, b], i) => !found.some(([c, e], j) => i !== j && a >= c && b <= e && (b - a < e - c || j < i))).sort((a, b) => a[0] - b[0]).map(([a, b]) => t.slice(a, b).replace(/[\s,;)\]]+$/, ''))
+  return { items, warnings }
+}
+
+// ---------- veg and non-veg ----------
+export type Mark = 'veg' | 'nonveg'
+export type Eats = 'all' | 'vegegg' | 'veg' | 'vegan'
+export const EATS: [Eats, string][] = [['all', 'Everything'], ['vegegg', 'Veg and egg'], ['veg', 'Veg only'], ['vegan', 'Vegan']]
+/** `mark` is only what someone saw on the front. It is never worked out from the ingredients. */
+export type Marked = { text: string; mark?: Mark; noMark?: 'notfound' | 'notneeded' }
+export type Diet = { kind: 'no' | 'again' | 'check' | 'unmarked' | 'ok'; tone: 'bad' | 'warn' | 'plain'; text: string; word?: string }
+const FLESH = ['Meat', 'Fish', 'Shellfish']
+const prints = (text: string, groups: string[]) => checkAll(text.replace(/\b(?:egg-?less|veg) mayonnaise\b/gi, ' '), groups)
+const sure = (text: string, groups: string[]) => prints(text, groups).find((f) => f.kind === 'contains')
+/** A green mark beside a printed egg, meat, fish or gelatin word: one of the two was misread. */
+export const clash = (p: Marked) => (p.mark === 'veg' ? sure(p.text, [...FLESH, 'Egg']) : undefined)
+export function dietCheck(p: Marked, eats?: Eats): Diet | null {
+  if (eats !== 'vegegg' && eats !== 'veg' && eats !== 'vegan') return null
+  const vegan = eats === 'vegan', egg = sure(p.text, ['Egg']), bad = sure(p.text, FLESH) ?? (eats === 'vegegg' ? undefined : egg) ?? (vegan ? sure(p.text, ['Milk', 'Honey']) : undefined), odd = clash(p)
+  if (p.mark === 'nonveg') {
+    if (eats === 'vegegg' && egg && !prints(p.text, FLESH).length) return { kind: 'check', tone: 'plain', text: 'The mark is non-veg. Egg is the only animal item we found printed, so please check' }
+    return { kind: 'no', tone: 'bad', word: bad?.word, text: `The mark is non-veg${bad ? `, and “${bad.word}” is printed` : ''}` }
+  }
+  if (odd && !vegan) return { kind: 'again', tone: 'warn', word: odd.word, text: `Look again. The mark is veg, but “${odd.word}” is printed` }
+  if (bad) return { kind: 'no', tone: 'bad', word: bad.word, text: `“${bad.word}” is printed` }
+  const near = vegan ? prints(p.text, ['Milk', 'Honey', 'Egg', ...FLESH])[0] : undefined
+  if (near) return { kind: 'check', tone: 'warn', word: near.kind === 'may' ? near.word : undefined, text: near.kind === 'may' ? `May contain “${near.word}”` : `Look again. “${near.word}” may mean ${near.avoid.toLowerCase()}` }
+  if (p.mark !== 'veg' && p.noMark !== 'notneeded') return { kind: 'unmarked', tone: 'plain', text: p.noMark === 'notfound' ? 'No veg mark found' : 'Veg mark not checked' }
+  if (vegan) return { kind: 'check', tone: 'plain', text: 'A veg mark alone is not enough for vegan, so read the ingredients too' }
+  return { kind: 'ok', tone: 'plain', text: p.mark === 'veg' ? 'The mark is veg' : 'This food needs no mark' }
+}
+
+/** Strange words from small print, in plain words. Never a judgement. `is` lists what the word can mean for someone who avoids it: for them it is a warning, so it is never shown as a curious word. */
+export type Word = { word: string; re: RegExp; says: string; more: string; is?: string[] }
+const WORDS: Word[] = [
+  { word: 'Palmolein', re: /palmolein/i, says: 'It is a palm oil.', more: 'The runny part of palm oil, often used for frying.', is: ['Palm oil'] },
+  { word: 'Maida', re: /\bmaida\b/i, says: 'It is refined wheat flour.', more: 'Most of the bran and germ are taken out.', is: ['Maida', 'Wheat'] },
+  { word: 'Atta', re: /\batta\b/i, says: 'It is whole wheat flour.', more: 'The bran stays in.', is: ['Wheat'] },
+  { word: 'SNF', re: /\bSNF\b/, says: 'Solids that are not fat.', more: 'In milk, that is mostly milk sugar, protein and minerals.', is: ['Milk'] },
+  { word: 'Invert syrup', re: /invert (?:sugar )?syrup/i, says: 'It is a sugar syrup.', more: 'Sugar, split into glucose and fructose.' },
+  { word: 'Soy lecithin', re: /soya? lecithin/i, says: 'It helps fat and water mix.', more: 'It comes from soy.', is: ['Soy'] },
+  { word: 'Rice bran', re: /rice bran/i, says: 'Here it is an oil.', more: 'It comes from the brown layer around a grain of rice.' },
+  { word: 'Antioxidant', re: /antioxidant/i, says: 'It slows oil going stale.', more: 'The number beside it says which one was used.' },
+  { word: 'Flavour enhancer', re: /flavou?r enhancers?/i, says: 'It makes a savoury taste stronger.', more: 'The number beside it says which one was used.' },
+]
+export type Found = Word & { on: { id: string; printed: string }[] }
+/** Words that are printed on these packs, most common first. */
+export const foundWords = (packs: { id: string; text: string; source?: string }[], avoids: string[]): Found[] =>
+  WORDS.filter((w) => !w.is?.some((x) => avoids.includes(x))).map((w) => ({ ...w, on: packs.flatMap((p) => { const m = p.source === 'typed' || p.source === 'web' ? null : p.text.match(w.re); return m ? [{ id: p.id, printed: m[0] }] : [] }) })).filter((w) => w.on.length).sort((a, b) => b.on.length - a.on.length)

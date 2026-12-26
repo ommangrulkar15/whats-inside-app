@@ -1,0 +1,171 @@
+// Turns a photo into text on this device. Nothing is uploaded.
+import type { Close } from './data.ts'
+import { middle, trouble, type Why } from './clear.ts'
+import { hasStar } from './star.ts'
+import type { Reader, Seen, Word } from './reader.ts'
+import { ALLERGENS, CHOICES, check, type Nutrition } from './engine.ts'
+
+type Box = { x: number; y: number; w: number; h: number }
+async function picture(src: Blob | string) {
+  const img = new Image()
+  // onload, not decode(): browsers may pause decode() while the page is in the background
+  await new Promise<void>((ok, no) => { img.onload = () => ok(); img.onerror = () => no(new Error('photo did not open')); img.src = typeof src === 'string' ? src : URL.createObjectURL(src) })
+  return img
+}
+const drop = (img: HTMLImageElement) => { if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src) }
+/** The photo as pixels: turned by quarter turns, then cut to a part of itself. */
+async function toCanvas(src: Blob | string, max: number, turn = 0, part: Box = { x: 0, y: 0, w: 1, h: 1 }, most = 2) {
+  const img = await picture(src)
+  const side = turn % 2 === 1, W = side ? img.naturalHeight : img.naturalWidth, H = side ? img.naturalWidth : img.naturalHeight, k = Math.min(max / Math.max(W * part.w, H * part.h), most)
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true })!
+  c.width = Math.max(1, Math.round(W * part.w * k)); c.height = Math.max(1, Math.round(H * part.h * k))
+  x.translate((W / 2 - part.x * W) * k, (H / 2 - part.y * H) * k); x.rotate((turn * Math.PI) / 2); x.scale(k, k); x.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2); x.resetTransform()
+  drop(img)
+  return c
+}
+export const thumb = async (src: Blob | string) => (await toCanvas(src, 360)).toDataURL('image/webp', 0.72)
+
+/** Where a word is on the page we show, in parts of its width and height. */
+export type Spot = Box & { text: string }
+/** `page` is the photo the right way up and close to the print. `sure` is 0 to 100. */
+/** Patches inside the print where the reader found only guesses, or shine. At most three, largest first. */
+function unread(c: HTMLCanvasElement, all: Word[]): Box[] {
+  const good = all.filter(clear); if (good.length < 8) return []
+  const nx = 12, ny = 16, W = c.width / nx, H = c.height / ny, cell = (w: Word) => Math.min(ny - 1, Math.floor((w.bbox.y0 + w.bbox.y1) / 2 / H)) * nx + Math.min(nx - 1, Math.floor((w.bbox.x0 + w.bbox.x1) / 2 / W))
+  const fine = new Set(good.map(cell)), bad = new Set(all.filter((w) => w.confidence < 45 && w.text.length > 1).map(cell).filter((k) => !fine.has(k)))
+  // only where there is readable print around: a hand or a table is not a missing word
+  const near = (k: number) => [-1, 1, -nx, nx].filter((d) => fine.has(k + d) && (Math.abs(d) > 1 || Math.floor((k + d) / nx) === Math.floor(k / nx))).length > 0
+  const left = new Set([...bad].filter(near)), out: (Box & { n: number })[] = []
+  for (const k of left) {
+    const part = [k]; left.delete(k)
+    for (let i = 0; i < part.length; i++) for (const d of [-1, 1, -nx, nx]) { const q = part[i] + d; if (left.has(q) && (Math.abs(d) > 1 || Math.floor(q / nx) === Math.floor(part[i] / nx))) { left.delete(q); part.push(q) } }
+    const xs = part.map((q) => q % nx), ys = part.map((q) => Math.floor(q / nx)), x = Math.min(...xs), y = Math.min(...ys)
+    out.push({ x: x / nx, y: y / ny, w: (Math.max(...xs) - x + 1) / nx, h: (Math.max(...ys) - y + 1) / ny, n: part.length })
+  }
+  return out.filter((b) => b.n > 1 && b.w * b.h < 0.3).sort((a, b) => b.n - a.n).slice(0, 3).map(({ n: _, ...b }) => b)
+}
+export type Reading = { text: string; sure: number; words: Spot[]; page: string; zoom: { star?: Close; note?: Close }; /** patches with print that we could not read */ dim: Box[]; /** whole lines that were there but too unclear to use */ lost: number; /** what is wrong with the photo itself */ why: Why | null }
+/** Letters in words the reader is confident about. Sideways or upside-down print gives almost none. */
+const clear = (w: Word) => w.confidence > 65 && /^\W*[a-z]{3,}\W*$/i.test(w.text)
+/** A box around the words that look like the ingredients and their warning, or null. */
+export function listBox(words: Spot[]): Box | null {
+  const l = words.filter((x) => /ingred|edients|contain|flour|sugar|solids|powder|\boil\b/i.test(x.text))
+  if (l.length < 3) return null
+  const x = Math.max(0, Math.min(...l.map((o) => o.x)) - 0.1), y = Math.max(0, Math.min(...l.map((o) => o.y)) - 0.06)
+  return { x, y, w: Math.min(1 - x, Math.max(...l.map((o) => o.x + o.w)) - x + 0.06), h: Math.min(1 - y, Math.max(...l.map((o) => o.y + o.h)) - y + 0.06) }
+}
+/** Words with a star just after them, at the top. */
+function starred(c: HTMLCanvasElement, words: Word[]): Word[] {
+  const x = c.getContext('2d')!
+  return words.filter((w) => w.confidence > 50 && /^\W*[a-z]{4,}\W{0,2}$/i.test(w.text)).filter(({ bbox: b }) => {
+    const h = b.y1 - b.y0, l = Math.max(0, Math.round(b.x1 - h * 0.7)), t = Math.max(0, Math.round(b.y0 - h * 0.3)), W = Math.min(c.width - l, Math.round(h * 1.6)), H = Math.min(c.height - t, Math.round(h * 0.95))
+    if (h < 22 || W < 12 || H < 12) return false
+    const p = x.getImageData(l, t, W, H).data
+    return hasStar(Float32Array.from({ length: W * H }, (_, i) => 0.3 * p[i * 4] + 0.59 * p[i * 4 + 1] + 0.11 * p[i * 4 + 2]), W, H, h * 0.7)
+  })
+}
+/** A square of the photo around a point, small enough to keep with the pack. */
+function close(c: HTMLCanvasElement, x: number, y: number, size: number): Close {
+  const o = document.createElement('canvas'); o.width = o.height = 260
+  o.getContext('2d')!.drawImage(c, x - size / 2, y - size / 2, size, size, 0, 0, 260, 260)
+  return { src: o.toDataURL('image/webp', 0.8), x: x / c.width, y: y / c.height }
+}
+/** `first`, and those lines of `rest` that name a food `first` lost. */
+const merge = (first: string, rest: string) => [first, ...rest.split('\n').filter((l) => [...ALLERGENS, ...CHOICES].some((a) => check(l, a) && !check(first, a)))].join('\n')
+/** The page as the reader sees it, for the person who waits. */
+const small = (c: HTMLCanvasElement) => { const k = Math.min(1, 900 / Math.max(c.width, c.height)), o = document.createElement('canvas'); o.width = c.width * k; o.height = c.height * k; o.getContext('2d')!.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL('image/webp', 0.7) }
+/** One reader, kept for the next photo of the same pack and then let go. It holds a lot of memory, and phones close apps that do. */
+let awake: Promise<Reader> | undefined, busy = 0, sleep: ReturnType<typeof setTimeout> | undefined
+const shut = () => { clearTimeout(sleep); void awake?.then((r) => r.close(), () => {}); awake = undefined }
+const reader = (onStep: () => void) => (awake ??= import('./reader.ts').then((m) => m.openReader(onStep, closed())).catch((e) => { awake = undefined; throw e }))
+/** Still set when the app opens: the phone ran out of memory in the middle of a photo. From then on we read the light way. */
+const HALF = 'whats-inside-reading', LIGHT = 'whats-inside-light'
+const mark = (on: boolean) => { try { if (on) localStorage.setItem(HALF, '1'); else localStorage.removeItem(HALF) } catch { /* no light mode then */ } }
+const closed = () => { try { return !!localStorage.getItem(LIGHT) } catch { return false } }
+// leaving the page is not a crash
+addEventListener('pagehide', () => mark(false))
+/** True once, on the first start after a photo closed the app. */
+export const wasCut = () => { try { const x = !!localStorage.getItem(HALF); if (x) { localStorage.setItem(LIGHT, '1'); mark(false) } return x } catch { return false } }
+export async function readPhotos(photos: (Blob | string)[], onStep: (done: number) => void, stop: AbortSignal, see?: (s: Seen | { page: string }) => void): Promise<Reading> {
+  clearTimeout(sleep); busy++; mark(true)
+  let pass = 0, last = Date.now()
+  // stop when asked, or when nothing has moved for 40 seconds
+  let tick: ReturnType<typeof setInterval> | undefined
+  const ended = new Promise<never>((_, no) => { stop.addEventListener('abort', () => no(new DOMException('stopped', 'AbortError'))); tick = setInterval(() => Date.now() - last > 40000 && no(new Error('reading stalled')), 1000) })
+  // we do not know how many looks a photo needs, so each one fills half of what is left
+  const step = (n: number) => { last = Date.now(); onStep(1 - 0.5 ** (pass + n)) }, making = reader(() => { last = Date.now() })
+  const work = async (): Promise<Reading> => {
+    const w = await making, out: string[] = []; let sure = 100, words: Spot[] = [], page = '', zoom: Reading['zoom'] = {}, dim: Box[] = [], lost = 0, why: Why | null = null
+    const look = async (f: Blob | string, max: number, turn: number, part?: Box) => {
+      const c = await toCanvas(f, max, turn, part); if (see) see({ page: small(c) })
+      const data = await w.recognize(c, step, see), all = data.words
+      pass++
+      // a line we are unsure of still counts when it may be about an allergy: the rules ask about odd words
+      const maybe = data.lost.filter((l) => /cont|trace|aller|may /i.test(l) || ALLERGENS.some((a) => check(l, a)))
+      return { c, turn, lie: data.turn, all, lost: data.lost.length, text: [data.text, ...maybe].join('\n'), sure: data.confidence, good: all.filter(clear).reduce((n, x) => n + x.text.length, 0) }
+    }
+    const spots = ({ c, all }: { c: HTMLCanvasElement; all: Word[] }): Spot[] => all.map(({ text, bbox: o }) => ({ text, x: o.x0 / c.width, y: o.y0 / c.height, w: (o.x1 - o.x0) / c.width, h: (o.y1 - o.y0) / c.height }))
+    for (const f of photos) {
+      let best = await look(f, 2200, 0)
+      // the pack was lying on its side, or upside down
+      if (best.lie) { best = await look(f, 2200, best.lie); if (best.lie) best.sure = 0 }
+      // print that fills only a small part of the photo is read again, larger. Each look costs a phone many seconds, so only then
+      const seen = best.all.filter(clear), at = (k: 'x0' | 'x1' | 'y0' | 'y1', q: number) => { const l = seen.map((x) => x.bbox[k]).sort((a, b) => a - b); return l[Math.round((l.length - 1) * q)] }
+      let text = best.text, part: Box = { x: 0, y: 0, w: 1, h: 1 }
+      if (seen.length > 7) {
+        const { width: W, height: H } = best.c, x0 = Math.max(0, at('x0', 0.03) / W - 0.12), y0 = Math.max(0, at('y0', 0.03) / H - 0.04), x1 = Math.min(1, at('x1', 0.97) / W + 0.12), y1 = Math.min(1, at('y1', 0.97) / H + 0.04)
+        // a line of the first look stays when it names a food the closer look lost
+        if ((x1 - x0) * (y1 - y0) < 0.4) { const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, near = await look(f, 2400, best.turn, box); if (near.good >= best.good * 0.8) { text = merge(near.text, best.text); part = box; best = near } }
+      }
+      const at01 = spots(best), list = best.sure < 85 ? listBox(at01) : null
+      // packs print in columns, and reading straight across mixes them: look at the ingredients alone.
+      // `sure` stays that of the wider look, because a warning may be printed outside this box
+      if (list && list.w * list.h < 0.7) text = merge((await look(f, 2400, best.turn, { x: part.x + list.x * part.w, y: part.y + list.y * part.h, w: list.w * part.w, h: list.h * part.h })).text, text)
+      // a star seen by its shape replaces whatever the reader made of it
+      const found = starred(best.c, best.all)
+      for (const { text: w } of found) text = text.replace(w, w.replace(/\W+$/, '') + '*')
+      out.push(text); sure = Math.min(sure, best.sure); lost += best.lost
+      if (!page) { 
+        page = best.c.toDataURL('image/webp', 0.85); words = at01; dim = unread(best.c, best.all)
+        // measured on the photo as it was taken, not on our enlarged copy
+        const o = await picture(f); why = trouble(middle(o, o.naturalWidth, o.naturalHeight)); drop(o)
+        const s = found[0]?.bbox, n = best.all.find((w) => /^[*^†‡][A-Za-z]{2,}/.test(w.text))?.bbox
+        if (s) zoom.star = close(best.c, s.x1, s.y0 + (s.y1 - s.y0) * 0.3, Math.max(60, (s.y1 - s.y0) * 2.4))
+        if (n) zoom.note = close(best.c, n.x0 + (n.y1 - n.y0) * 4, (n.y0 + n.y1) / 2, Math.max(80, (n.y1 - n.y0) * 10))
+      }
+    }
+    return { text: out.join('\n'), sure, words, page, zoom, dim, lost, why }
+  }
+  try { return await Promise.race([work(), ended]) } catch (e) { if (busy < 2) shut(); if (!stop.aborted) try { localStorage.setItem(LIGHT, '1') } catch { /* stays as it was */ } throw e } finally { clearInterval(tick); if (!--busy) { mark(false); clearTimeout(sleep); sleep = setTimeout(shut, 4000) } }
+}
+
+/** The browser's own reader where it has one. iPhones do not, so they load ours. */
+async function detector() {
+  const own = (window as unknown as { BarcodeDetector?: typeof import('barcode-detector/ponyfill').BarcodeDetector }).BarcodeDetector
+  if (own && (await own.getSupportedFormats().catch(() => [] as string[]) as string[]).includes('ean_13')) return own
+  const [m, { default: file }] = await Promise.all([import('barcode-detector/ponyfill'), import('zxing-wasm/reader/zxing_reader.wasm?url')])
+  m.prepareZXingModule({ overrides: { locateFile: () => file } })
+  return m.BarcodeDetector
+}
+export async function readBarcode(f: Blob): Promise<string | null> {
+  const D = await detector(), r = await new D({ formats: ['ean_13', 'ean_8', 'upc_a'] }).detect(await toCanvas(f, 1600))
+  return r[0]?.rawValue ?? null
+}
+export type WebPack = { name: string; text: string; nut: Nutrition; grams?: number; img?: string; updated?: string }
+/** Open Food Facts, a free public list. Only the barcode number is sent. */
+export async function lookUp(code: string): Promise<WebPack | null> {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,product_quantity,ingredients_text_en,ingredients_text,allergens_tags,traces_tags,nutriments,image_front_small_url,last_modified_t`)
+  if (r.status === 404) return null
+  if (!r.ok) throw new Error('lookup ' + r.status)
+  const j = await r.json(), p = j.product
+  if (!p || !(p.product_name || p.ingredients_text)) return null
+  const tags = (a?: string[]) => (a ?? []).map((x) => x.replace(/^\w\w:/, '').replace(/-/g, ' ')).join(', ')
+  const n = p.nutriments ?? {}, v = (k: string) => (typeof n[k + '_100g'] === 'number' ? n[k + '_100g'] as number : undefined)
+  const nut: Nutrition = { kcal: v('energy-kcal'), sugar: v('sugars'), added: v('added-sugars'), fat: v('fat'), satfat: v('saturated-fat'), carbs: v('carbohydrates'), protein: v('proteins'), fibre: v('fiber'), sodium: v('sodium') === undefined ? undefined : v('sodium')! * 1000 }
+  for (const k in nut) if (nut[k as keyof Nutrition] === undefined) delete nut[k as keyof Nutrition]
+  const ing = p.ingredients_text_en || p.ingredients_text || ''
+  return {
+    name: [p.product_name, p.brands?.split(',')[0]].filter(Boolean).join(', ') || 'Unnamed pack', nut, grams: +p.product_quantity || undefined, img: p.image_front_small_url, updated: p.last_modified_t ? new Date(p.last_modified_t * 1000).toISOString().slice(0, 10) : undefined,
+    text: [ing && `Ingredients: ${ing}.`, p.allergens_tags?.length && `Contains ${tags(p.allergens_tags)}.`, p.traces_tags?.length && `May contain ${tags(p.traces_tags)}.`].filter(Boolean).join(' '),
+  }
+}
