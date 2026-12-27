@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
@@ -5,6 +6,8 @@ import react from '@vitejs/plugin-react'
 
 const sha = (x: string | Uint8Array) => createHash('sha256').update(x), id = (x: string | Uint8Array) => sha(x).digest('hex').slice(0, 10)
 const list = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => f.isDirectory() ? list(`${dir}/${f.name}`) : `${dir}/${f.name}`)
+// the last saved change, so a phone can say which version it has
+const version = (() => { try { return execSync('git log -1 --format="%cd, %h" --date=format:"%d %b %Y, %H:%M"').toString().trim() } catch { return 'own copy' } })()
 const reader = id(list('public/reader').map((f) => id(readFileSync(f))).join())
 /** Writes the offline helper with this build's files in it, and the rule that says what the page may load. */
 const phone: Plugin = {
@@ -23,4 +26,4 @@ const phone: Plugin = {
   },
 }
 // "./" so the same build works at the top of a site or in a folder of one
-export default defineConfig({ base: './', define: { READER_ID: JSON.stringify(reader) }, plugins: [react(), phone], worker: { format: 'es' }, build: { target: 'es2022' } })
+export default defineConfig({ base: './', define: { READER_ID: JSON.stringify(reader), VERSION: JSON.stringify(version) }, plugins: [react(), phone], worker: { format: 'es' }, build: { target: 'es2022' } })

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, RotateCw } from 'lucide-react'
 import { Btn, Round, buzz } from './ui.tsx'
 
@@ -12,7 +12,7 @@ export const pull = (b: Box, [cx, cy]: readonly [number, number], x: number, y: 
   return { x: l2, y: t2, w: r2 - l2, h: d2 - t2 }
 }
 /** After each photo: keep only the pack. Nothing has to be cropped, the first button takes the photo as it is. */
-export function Crop({ file, title, note, done, back }: { file: Blob; title: string; note: string; done: (f: Blob) => void; back: () => void }) {
+export function Crop({ file, title, note, side, done, back }: { file: Blob; title: string; note: string; side?: ReactNode; done: (f: Blob) => void; back: () => void }) {
   const img = useRef<HTMLImageElement>(null), [src, setSrc] = useState(''), [turn, setTurn] = useState(0), [b, set] = useState(ALL), held = useRef<{ c?: readonly [number, number]; x: number; y: number; b: Box } | null>(null), [busy, setBusy] = useState(false)
   useEffect(() => { const u = URL.createObjectURL(file); setSrc(u); return () => URL.revokeObjectURL(u) }, [file])
   const same = !turn && b.w > 0.995 && b.h > 0.995
@@ -34,7 +34,7 @@ export function Crop({ file, title, note, done, back }: { file: Blob; title: str
   const step = (c: readonly [number, number]) => (e: React.KeyboardEvent) => { const d = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.02], ArrowDown: [0, 0.02] }[e.key]; if (d) { e.preventDefault(); set(pull(b, c, b.x + c[0] * b.w + d[0], b.y + c[1] * b.h + d[1])) } }
   const use = async () => { if (same) return done(file); setBusy(true); try { done(await cut(turn, b)) } catch { done(file) } }
   return <section className="litv cropv"><header className="bar"><Round label="Back" onClick={back}><ChevronLeft /></Round><b>{title}</b><button type="button" className="turnit" onClick={() => { buzz(); set(ALL); setTurn((turn + 1) % 4) }}><RotateCw />Turn</button></header>
-    <p>{note}</p>
+    {side}<p>{note}</p>
     <div className="litpage cropbox" onPointerDown={down} onPointerMove={move} onPointerUp={() => { held.current = null }} onPointerCancel={() => { held.current = null }}>{shown && <img ref={img} src={shown} alt="Your photo" draggable={false} />}
       <div className="keep" style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}>{CORNERS.map(([n, cx, cy]) => <button type="button" key={n} aria-label={`Move the ${n} corner`} data-c={`${cx}${cy}`} onKeyDown={step([cx, cy])} />)}</div></div>
     <Btn disabled={busy} onClick={() => void use()}>{same ? 'Use this photo' : 'Keep only this part'}</Btn>{!same && <Btn kind="quiet" onClick={() => { set(ALL); setTurn(0) }}>Start again</Btn>}</section>

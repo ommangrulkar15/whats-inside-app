@@ -314,3 +314,6 @@ button:not(.btn, .round, .chip, .card, .row) { transition: scale .14s var(--out)
 @media (prefers-reduced-motion: reduce) { .life u, .z { animation: none; } }
 .sheet .wherebox svg { width: 92px; height: 115px; } .home > .pad.slim:empty { display: none; }
 .person.mark .markpic { flex: none; width: 46px; height: 46px; margin: 0 -2px 0 -3px; border-radius: 10px; object-fit: cover; } .markbig { width: 132px; height: 132px; margin: 0 auto; border-radius: 22px; object-fit: cover; box-shadow: 0 0 0 2px var(--line); }
+
+/* which side a photo shows */
+.which { display: grid; gap: 8px; width: 100%; margin-bottom: 14px; } .cropv .which .seg { background: #1b3a2d; } .cropv .which .seg i { background: var(--lens); } .cropv .which .seg [aria-pressed='true'] { color: #10231a; }
