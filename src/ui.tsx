@@ -7,7 +7,7 @@ import { day, endDay, left, printedDay } from './store.tsx'
 import type { Pack, Person } from './data.ts'
 
 export type View = 'home' | 'people' | 'guest' | 'word' | 'scan' | 'result' | 'food' | 'compare' | 'settings' | 'search' | 'person' | 'history'
-export type Nav = { go: (v: View, p?: Record<string, string>) => void; back: () => void; sheet: (title: string, body: ReactNode) => void; close: () => void; say: (t: string) => void }
+export type Nav = { go: (v: View, p?: Record<string, string>) => void; back: () => void; sheet: (title: string, body: ReactNode) => void; close: () => void; say: (t: string) => void; /** shows what each button does, on the real screen */ guide: () => void }
 export const NavCtx = createContext<Nav>(null!)
 export const useNav = () => useContext(NavCtx)
 /** One timing for the whole app: things arrive gently and leave quickly, so the old never stands in the way of the new. */

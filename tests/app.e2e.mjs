@@ -20,10 +20,10 @@ async function phone(more = {}) {
   const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', ...more }), p = await c.newPage(), errors = []
   p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) errors.push(m.text()) })
   p.on('request', (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(url).origin) errors.push('left the phone: ' + u.host) })
-  await p.goto(url); await p.getByRole('heading', { name: 'What are you holding?' }).waitFor()
+  await p.goto(url); if (!more.guide) await p.getByRole('button', { name: 'Skip' }).click(); await p.getByRole('heading', { name: 'What are you holding?' }).waitFor()
   // the old screen has left when only one is there
   const still = () => p.waitForFunction(() => document.querySelectorAll('.view').length === 1)
-  return { p, errors, still, tab: async (n) => { await still(); await p.locator('nav.tabs').getByText(n).click(); await still() }, close: async () => { assert.deepEqual(errors, []); await c.close() } }
+  return { p, errors, still, tab: async (n) => { await still(); await p.locator('nav.tabs').getByText(n).click(); await p.waitForTimeout(60); await still() }, close: async () => { assert.deepEqual(errors, []); await c.close() } }
 }
 const kitchen = async (x, k = samples()) => {
   await x.tab('Settings'); await x.p.locator('input[accept*=json]').setInputFiles({ name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(k)) })
@@ -73,6 +73,13 @@ test('something typed under "Something else" is saved without tapping Add', asyn
   const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar. Contains cashew nuts.' })); await x.tab('People'); await x.p.getByRole('button', { name: /Add a person/ }).click(); await x.still()
   await x.p.getByPlaceholder('Name').fill('Tara'); await x.p.getByPlaceholder('For example, jaggery').fill('Cashews'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await x.still()
   await x.tab('Home'); await open(x, 'Milk bar'); await x.p.locator('.answer').getByText(/Tara avoids cashews/).waitFor(); await x.close()
+})
+test('the guide shows each button once to a new person, and again from Settings', async () => {
+  const x = await phone({ guide: true }), title = x.p.locator('.gcard h2'), says = async (t) => { await x.p.waitForFunction((t) => document.querySelector('.gcard h2')?.textContent === t, t) }, next = () => x.p.getByRole('button', { name: 'Next' }).click()
+  await says('Small print, made big'); await x.p.getByRole('button', { name: 'Show me the buttons' }).click()
+  for (const t of ['Scan', 'No good light?', 'People', 'My food', 'Settings']) { await says(t); await x.p.waitForTimeout(500); if (t !== 'No good light?') { const r = await x.p.locator('.ringed').boundingBox(), b = await x.p.locator('nav.tabs button', { hasText: t }).boundingBox(); assert.ok(r.x <= b.x && r.x + r.width >= b.x + b.width && r.y <= b.y, `the ring is around ${t}`) } await next() }
+  await says('Keep the pack in your hand'); await x.p.getByRole('button', { name: 'Look around first' }).click(); await title.waitFor({ state: 'detached' }); await x.p.waitForTimeout(300); await x.p.reload(); await x.p.getByRole('heading', { name: 'What are you holding?' }).waitFor(); assert.equal(await title.count(), 0)
+  await kitchen(x); await x.tab('Settings'); await x.p.getByRole('button', { name: /Show me how it works/ }).click(); await says('Small print, made big'); await x.p.getByRole('button', { name: 'Show me the buttons' }).click(); await next(); await says('Ways to check'); await x.p.keyboard.press('Escape'); await title.waitFor({ state: 'detached' }); await x.close()
 })
 test('a practice pack says it is practice', async () => {
   const x = await phone(); await x.p.getByRole('button', { name: /No pack near you/ }).click(); await x.p.locator('.samples button', { hasText: 'Butter biscuits' }).click()

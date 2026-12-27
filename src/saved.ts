@@ -1,7 +1,7 @@
 import type { Eaten, Log, Pack, Person } from './data.ts'
 import { GROUPS, logFrom, trim } from './engine.ts'
 
-export type Kitchen = { packs: Pack[]; people: Person[]; eaten: Eaten[]; log: Log[]; started: boolean; kept?: Record<string, string>; buy?: Record<string, 'yes' | 'no'>; lookup?: boolean }
+export type Kitchen = { packs: Pack[]; people: Person[]; eaten: Eaten[]; log: Log[]; started: boolean; kept?: Record<string, string>; buy?: Record<string, 'yes' | 'no'>; lookup?: boolean; toured?: boolean }
 const DID = new Set<string>([...GROUPS.scanned, ...GROUPS.eaten, ...GROUPS.removed, 'back'])
 const obj = (x: any) => x && typeof x === 'object' && !Array.isArray(x), str = (x: any, ...k: string[]) => obj(x) && k.every((y) => typeof x[y] === 'string'), all = (l: any, ok: (x: any) => boolean) => Array.isArray(l) && l.every(ok)
 const nums = (n: any) => obj(n) && Object.values(n).every((v) => v === undefined || typeof v === 'number')
@@ -20,5 +20,5 @@ export function opened({ packs, rest }: { packs: unknown[]; rest: unknown }): Pa
   if (rest === undefined && !packs.length) return {}
   const r = rest as any, k = check({ ...r, packs }); if (!k) return null
   const at = new Map<string, number>((Array.isArray(r.order) ? r.order : []).map((id: string, i: number) => [id, i]))
-  return { ...k, log: r.log, packs: k.packs.sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1)), started: !!r.started, lookup: r.lookup === false ? false : undefined, kept: obj(r.kept) ? r.kept : undefined }
+  return { ...k, log: r.log, packs: k.packs.sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1)), started: !!r.started, toured: r.toured ? true : undefined, lookup: r.lookup === false ? false : undefined, kept: obj(r.kept) ? r.kept : undefined }
 }

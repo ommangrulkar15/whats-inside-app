@@ -317,3 +317,18 @@ button:not(.btn, .round, .chip, .card, .row) { transition: scale .14s var(--out)
 
 /* which side a photo shows */
 .which { display: grid; gap: 8px; width: 100%; margin-bottom: 14px; } .cropv .which .seg { background: #1b3a2d; } .cropv .which .seg i { background: var(--lens); } .cropv .which .seg [aria-pressed='true'] { color: #10231a; }
+
+/* ---------- the guide: the real screen goes dark, one button stays lit ---------- */
+.guide { position: absolute; inset: 0; z-index: 9; overflow: hidden; display: grid; place-items: center; padding: 16px; background: rgb(10 21 16 / .8); } .guide[data-point] { background: none; }
+.ringed { position: absolute; left: 0; top: 0; border-radius: 26px; box-shadow: 0 0 0 4px #d6f26a, 0 0 0 2400px rgb(10 21 16 / .8); }
+.gcard { display: grid; gap: 10px; width: 100%; padding: 22px 20px 18px; border-radius: 28px; background: var(--sheet); outline: 0; } .guide[data-point] .gcard { position: absolute; left: 16px; right: 16px; width: auto; } .gcard > img { height: 190px; margin: -84px auto 0; rotate: -6deg; filter: drop-shadow(0 14px 16px rgb(0 0 0 / .35)); } .gcard small { color: var(--mute); font-weight: 700; } .gcard .btn { margin-top: 6px; } .gcard .btn.quiet { margin-top: 0; } .gnav { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; align-items: center; margin-top: 4px; } .gnav .btn { margin: 0; }
+
+/* ---------- snack drawings, the same ones as on the website ---------- */
+.view { background: var(--paper) url(/img/doodles-ink.svg) 0 0 / 380px 520px; } :root[data-theme='dark'] .view { background: linear-gradient(rgb(12 23 18 / .5) 0 0), var(--paper) url(/img/doodles-lime.svg) 0 0 / 380px 520px; }
+.deck, .top, .scan, .litv { position: relative; isolation: isolate; overflow: clip; } .deck::before, .top::before, .scan::before, .litv::before { content: ''; position: absolute; z-index: -1; inset: -40px; background: url(/img/doodles-lime.svg) 0 0 / 380px 520px; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) { .deck::before, .top::before, .scan::before { animation: stroll 16s ease-in-out infinite alternate; } } @keyframes stroll { from { transform: translate(-14px, -10px) rotate(-1deg); } to { transform: translate(14px, 12px) rotate(1deg); } }
+
+.gcard:focus-visible { outline: 0; } :root[data-theme='dark'] .gcard { box-shadow: 0 0 0 1.5px var(--edge); } .beginrest .two .btn.edge { background: var(--paper); }
+.switch { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; } .switch > span { flex: 1; min-width: 0; } .switch b, .switch small { display: block; } .switch small { color: var(--mute); } .switch > i { flex: none; display: flex; width: 60px; height: 34px; padding: 4px; border-radius: 99px; background: var(--edge); transition: background-color .18s ease; } .switch > i u { width: 26px; height: 26px; border-radius: 50%; background: #fff; } .switch[aria-checked='true'] > i { justify-content: flex-end; background: var(--action); } :root[data-theme='dark'] .switch[aria-checked='true'] > i u { background: #10231a; }
+/* never behind the words of a heading */
+.top::before, .deck::before { mask-image: linear-gradient(90deg, transparent 34%, #000 72%); }
