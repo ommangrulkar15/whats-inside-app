@@ -4,6 +4,7 @@ import { middle, trouble, type Why } from './clear.ts'
 import type { Reader, Seen, Word } from './reader.ts'
 import { ALLERGENS, CHOICES, check, type Nutrition } from './engine.ts'
 import { details } from './details.ts'
+import { findMark } from './mark.ts'
 
 type Box = { x: number; y: number; w: number; h: number }
 async function picture(src: Blob | string) {
@@ -172,6 +173,13 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
   try { return await Promise.race([work(), ended]) } catch (e) { if (busy < 2) shut(); if (!stop.aborted) try { localStorage.setItem(LIGHT, '1') } catch { /* stays as it was */ } throw e } finally { clearInterval(tick); if (!--busy) { mark(false); clearTimeout(sleep); sleep = setTimeout(shut, 4000) } }
 }
 
+/** The veg or non-veg mark on any of these photos, with a picture of it. */
+export async function seeMark(files: Blob[]): Promise<{ mark: 'veg' | 'nonveg'; markPic: string } | undefined> {
+  for (const f of files) {
+    const c = await toCanvas(f, 2000, 0, undefined, 1), m = findMark(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height)
+    if (m) return { mark: m.mark, markPic: close(c, m.x, m.y, m.size * 1.7).src }
+  }
+}
 /** The browser's own reader where it has one. iPhones do not, so they load ours. */
 async function detector() {
   const own = (window as unknown as { BarcodeDetector?: typeof import('barcode-detector/ponyfill').BarcodeDetector }).BarcodeDetector

@@ -1,7 +1,7 @@
 // Everything a pack says about itself, and help to find the parts that are hard to see.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Camera, Image as Pic, Lightbulb, Pencil } from 'lucide-react'
-import { daysLeft, todayIso } from './engine.ts'
+import { ALLERGENS, check, daysLeft, todayIso } from './engine.ts'
 import { WHERE, details, goodCode, type Details } from './details.ts'
 import { kindOf, type Pack } from './data.ts'
 import { endDay, printedDay, useStore } from './store.tsx'
@@ -62,6 +62,15 @@ export function DateHunt({ p, save }: { p: Pack; save: (q: Pack) => void }) {
     {phone() ? <><Btn onClick={() => open(true)}><Camera /> Photograph the date</Btn><Btn kind="edge" onClick={() => open(false)}><Pic /> Upload a photo</Btn></> : <Choose take={() => open(true)} files={() => open(false)} done={setFile} />}
     <Btn kind="quiet" onClick={() => setHand(true)}><Pencil /> Type it myself</Btn></div>
 }
+/** Allergy words the free list has and our reading does not. */
+export const extra = (p: Pack) => (p.web ? ALLERGENS.filter((a) => check(p.web!.text, a) && !check(p.text, a)).map((a) => a.toLowerCase()) : [])
+/** The second opinion, kept apart from what the pack prints. */
+function WebSheet({ p }: { p: Pack }) {
+  const w = p.web!, more = extra(p)
+  return <><h3>{w.name}</h3>{more.length > 0 && <p className="note warn"><b>This list also names {more.join(', ')}.</b> We did not read that on your pack. Please look at the pack itself.</p>}
+    <div className="print" data-soft><small>Ingredients, as someone typed them there</small><p>{w.text || 'No ingredients on the list.'}</p></div>
+    <p className="fine">Open Food Facts is a free list that anyone can add to{w.updated ? `. This entry was last changed on ${printedDay(w.updated)}` : ''}. It may be old or about another size. What your pack prints always counts more.</p></>
+}
 /** The whole story of a pack in one card. What is missing can be added right there. */
 export function About({ p }: { p: Pack }) {
   const { d } = useStore(), { sheet, close, say } = useNav(), save = (q: Pack) => { d({ t: 'pack', pack: q }); buzz(); say('Saved'); close() }, edit = () => sheet('About this pack', <InfoSheet p={p} save={save} />), hunt = () => sheet('Find the date', <DateHunt p={p} save={save} />)
@@ -71,7 +80,7 @@ export function About({ p }: { p: Pack }) {
     ['Use by', p.useBy ? <>{printedDay(p.useBy, p.useByMonth)}{p.dateHow === 'order' && <em>Please check</em>}{p.dateHow === 'sum' && <em>Worked out</em>}</> : undefined, hunt],
     ['Price on the pack', p.mrp !== undefined ? <>{money(p.mrp)}{p.unitPrice && <em>{p.unitPrice}</em>}</> : undefined, edit],
     ['You paid', p.paid !== undefined ? <>{money(p.paid)}{p.mrp && p.paid < p.mrp ? <em>{money(+(p.mrp - p.paid).toFixed(2))} less</em> : null}</> : undefined, edit],
-    ['Weight', p.grams ? `${p.grams} ${p.unit ?? 'g'}` : undefined], ['Batch', p.batch], ['Barcode', p.code], ['FSSAI licence', p.licence], ['Customer care', p.care],
+    ['Weight', p.grams ? `${p.grams} ${p.unit ?? 'g'}` : undefined], ['Batch', p.batch], ['Barcode', p.code], ['Free public list', p.web === null ? 'Not on the list yet' : p.web ? <button type="button" onClick={() => sheet('From the free public list', <WebSheet p={p} />)}>{extra(p).length ? `Also names ${extra(p).join(', ')}` : 'See what it says'}</button> : undefined], ['FSSAI licence', p.licence], ['Customer care', p.care],
   ]
   return <section className="aboutp"><header><h2>About this pack</h2><button type="button" onClick={edit}><Pencil />Edit</button></header>
     {all > 0 && n !== undefined && <div className="life"><i><u style={{ transform: `scaleX(${done})` }} /></i><span><b>Packed</b>{printedDay(p.madeOn!, p.madeMonth)}</span><span><b>{n < 0 ? `${-n} days past` : n === 0 ? 'Last day' : `${n} days left`}</b>{printedDay(end!, p.useByMonth && end === p.useBy)}</span></div>}

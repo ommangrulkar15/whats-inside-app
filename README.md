@@ -6,6 +6,7 @@ A web app for phones that reads the small print on Indian food packs, and checks
 ![Home and History](docs/screens.png)
 
 Photos are read on the phone and never uploaded. There is no account and no server.
+If a barcode is on a photo, only its number is looked up on Open Food Facts, as a second check. This can be switched off.
 This is an early version, not yet tested with real shoppers. It shows what a pack prints, can misread, and is not medical advice: always check the pack.
 
 The website with the story and the demo: https://ommangrulkar15.github.io/whats-inside/
@@ -16,7 +17,7 @@ The website with the story and the demo: https://ommangrulkar15.github.io/whats-
 
 | File | Job |
 |---|---|
-| `src/engine.ts`, `claims.ts`, `details.ts`, `clear.ts` | The rules: allergy words, numbers, stars, dates and prices, bad photos |
+| `src/engine.ts`, `claims.ts`, `details.ts`, `mark.ts`, `clear.ts` | The rules: allergy words, numbers, stars, dates and prices, bad photos |
 | `src/read.ts`, `reader*.ts`, `public/reader` | Photo to words, on the phone. PaddleOCR models (Apache-2.0), onnxruntime-web (MIT) |
 | `src/db.ts`, `saved.ts`, `store.tsx` | Saving on the phone, and refusing damaged data |
 | `src/phone.ts`, `sw.js`, `vite.config.ts` | Home screen, offline, what the page may load |

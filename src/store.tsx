@@ -4,7 +4,7 @@ import { isSample, type Eaten, type Log, type Pack, type Person } from './data.t
 import { dropOld, putAside, read, write } from './db.ts'
 import { opened } from './saved.ts'
 
-export type State = { packs: Pack[]; people: Person[]; eaten: Eaten[]; /** what happened, newest first */ log: Log[]; theme: 'light' | 'dark'; size: 1 | 1.15 | 1.3; started: boolean; /** packs past their date that are still here, and the day someone said so */ kept?: Record<string, string>; /** would they buy it again: their own answer, by name of the pack */ buy?: Record<string, 'yes' | 'no'>; undo?: { label: string; state: State } }
+export type State = { packs: Pack[]; people: Person[]; eaten: Eaten[]; /** what happened, newest first */ log: Log[]; theme: 'light' | 'dark'; size: 1 | 1.15 | 1.3; started: boolean; /** packs past their date that are still here, and the day someone said so */ kept?: Record<string, string>; /** would they buy it again: their own answer, by name of the pack */ buy?: Record<string, 'yes' | 'no'>; /** false: never look a barcode up by itself */ lookup?: boolean; undo?: { label: string; state: State } }
 export type Action =
   | { t: 'pack'; pack: Pack } | { t: 'gone'; id: string; label: string; why: Did } | { t: 'back'; id: string } | { t: 'person'; person: Person } | { t: 'unperson'; id: string }
   | { t: 'eat'; entry: Eaten } | { t: 'uneat'; id: string } | { t: 'set'; patch: Partial<State> } | { t: 'feel'; id: string; feel?: 'fine' | 'bad' } | { t: 'buy'; name: string; v?: 'yes' | 'no' } | { t: 'sample'; add?: Pick<State, 'packs' | 'people' | 'eaten' | 'log'> } | { t: 'open'; state: State } | { t: 'undo' } | { t: 'wipe' }
@@ -92,7 +92,7 @@ export function Store({ first, children }: { first: State; children: ReactNode }
   }, [])
   return <Ctx.Provider value={{ s, d, full }}>{children}</Ctx.Provider>
 }
-const same = (a: State, b: State) => (['packs', 'people', 'eaten', 'log', 'started', 'kept', 'buy'] as const).every((k) => a[k] === b[k])
+const same = (a: State, b: State) => (['packs', 'people', 'eaten', 'log', 'started', 'kept', 'buy', 'lookup'] as const).every((k) => a[k] === b[k])
 
 /** The day a pack should be used by: its printed date, or sooner once opened. */
 export function endDay(p: Pack): string | undefined {

@@ -20,8 +20,8 @@ export function PracticeSheet({ pick }: { pick: (p: Practice) => void }) {
 /** The person looks at the front and tells us. We never work the mark out ourselves. */
 export function MarkSheet({ p }: { p: Pack }) {
   const { d } = useStore(), { close, say } = useNav()
-  const set = (mark: Pack['mark'], noMark?: Pack['noMark']) => { d({ t: 'pack', pack: { ...p, mark, noMark } }); buzz(); say('Saved'); close() }
-  return <><p>Look at the <b>front</b> of the pack, near the name. This mark is not printed on the back. Which one is it?</p>
+  const set = (mark: Pack['mark'], noMark?: Pack['noMark']) => { d({ t: 'pack', pack: { ...p, mark, noMark, markPic: mark === p.mark ? p.markPic : undefined } }); buzz(); say('Saved'); close() }
+  return <>{p.markPic && <img className="markbig" src={p.markPic} alt="The mark in your photo" />}<p>{p.markPic ? 'This is the mark we saw in your photo. Is it right?' : <>Look near the name on the <b>front</b>, then on the other sides. Which one is it?</>}</p>
     <Line icon={<MarkIcon mark="veg" />} title="Veg" note="Green circle in a green square" onClick={() => set('veg')} />
     <Line icon={<MarkIcon mark="nonveg" />} title="Non-veg" note="Brown triangle in a brown square" onClick={() => set('nonveg')} />
     <Line icon={<MarkIcon />} title="Can’t find it" note="We leave it as not known" onClick={() => set(undefined, 'notfound')} />

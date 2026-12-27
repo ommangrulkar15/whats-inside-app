@@ -82,13 +82,13 @@ export const MarkIcon = ({ mark, sign = '?' }: { mark?: Mark; sign?: string }) =
   {mark === 'veg' ? <circle cx="12" cy="12" r="5.6" fill="#0a7a2f" /> : mark === 'nonveg' ? <path d="M12 5.8 18.4 17.2H5.6Z" fill="#7a3b12" /> : <text x="12" y="16.8" textAnchor="middle" fontSize="13" fontWeight="700" fill="currentColor">{sign}</text>}</svg>
 /** What we may say about the mark. It is a fact about the pack, never an all-clear. */
 export function markSays(p: Pack): { title: string; note: string; odd?: boolean } {
-  const odd = clash(p), where = p.source === 'sample' || p.img?.startsWith('img/') ? 'Printed on the front of the pack' : 'You saw it on the front of the pack'
+  const odd = clash(p), where = p.source === 'sample' || p.img?.startsWith('img/') ? 'Printed on the front of the pack' : p.markPic ? 'We saw it in your photo. Tap if it is wrong' : 'You saw it on the pack'
   if (odd) return { odd: true, title: 'Look again at the mark', note: `The mark is veg, but “${odd.word}” is printed in the ingredients` }
   if (p.mark === 'veg') return { title: 'Veg', note: where }
   if (p.mark === 'nonveg') return { title: checkAll(p.text, ['Egg'])[0]?.kind === 'contains' ? 'Non-veg, has egg' : 'Non-veg', note: where }
   if (p.noMark === 'notneeded') return { title: 'No mark needed', note: 'Plain milk does not have to print one' }
   if (p.noMark === 'notfound') return { title: 'No veg mark found', note: 'You looked at the front. We will not guess' }
-  return { title: 'Veg mark not checked', note: 'Look at the front of the pack, then tap here' }
+  return { title: 'Veg mark not checked', note: p.source === 'photo' ? 'We did not find it in your photos. Tap to add it' : 'Look at the front of the pack, then tap here' }
 }
 
 /** The allergy words of a pack in one line, for nobody in particular. */
@@ -111,6 +111,9 @@ function verdict(p: Pack, people: Person[]): Verdict {
   const blur = unclear(p.text)[0], part = !!p.partly && p.checked === false, lost = part ? '. We could not read all of it. Please check the pack' : blur ? `. We could not make out “${blur}” in the warning. Please check the pack` : ''
   const allergy = (person: Person): Omit<Row, 'diet' | 'flag'> => {
     const finds = checkAll(p.text, person.avoids), top = finds[0]
+    // the free list names something the photo did not show: never stay silent about that
+    const other = !top && has && p.web ? checkAll(p.web.text, person.avoids)[0] : undefined
+    if (other) return { person, finds, tone: 'warn', text: `${person.name} avoids ${low(other.avoid)}. We did not read it on your pack, but the free public list ${other.kind === 'may' ? 'says it may contain' : 'names'} “${other.word}” for this barcode. Check the pack` }
     if (!has) return { person, finds, tone: 'warn', text: `${person.name}: no ingredients to check yet` }
     if (!person.avoids.length) return { person, finds, tone: 'plain', text: `${person.name} avoids nothing yet` }
     if (!top && lost) return { person, finds, tone: 'warn', text: `${person.name}${lost.replace('. We', ': we')}` }
@@ -125,7 +128,7 @@ function verdict(p: Pack, people: Person[]): Verdict {
   }
   const rows = people.map((person): Row => {
     const r = allergy(person), diet = dietCheck(p, person.eats)
-    const seen = r.finds.length > 0 || ((!!lost || p.checked === false) && has && person.avoids.length > 0)
+    const seen = r.finds.length > 0 || r.text.includes('the free public list') || ((!!lost || p.checked === false) && has && person.avoids.length > 0)
     if (!diet) return { ...r, diet, flag: seen }
     const eats = EATING[person.eats!], own = `${person.name} ${eats}. ${diet.text}`, more = diet.kind === 'ok' ? '' : diet.kind === 'no' ? `. ${eats[0].toUpperCase() + eats.slice(1)}. ${diet.text}` : `. ${diet.text}`
     return { ...r, diet, flag: seen || diet.tone !== 'plain', tone: r.tone === 'bad' || diet.tone === 'bad' ? 'bad' : r.tone === 'warn' || diet.tone === 'warn' ? 'warn' : 'plain', text: !seen && has && (diet.tone !== 'plain' || !person.avoids.length) ? own : r.text + more }
