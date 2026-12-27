@@ -239,3 +239,9 @@ test('cocoa butter over two lines, and milk in the name of the maker, are not mi
   assert.equal(kind('Milk solids, sugar. Mfd by Hill Dairy Pvt Ltd', 'Milk'), 'contains'); assert.ok(flatLabel('ngredlents: Cocoa solids, sugar, cocoa\nbutter, emulsifiers (322, 476).').items.length > 2)
 })
 test('"a better texture" is not a misread butter, but "buttcr" is', () => { assert.equal(kind('For a better texture. Cocoa solids', 'Milk'), null); assert.equal(kind('sugar, buttcr, salt', 'Milk'), 'unsure') })
+test('an additive number is only given its own name', () => {
+  const n = (t: string) => readAdditives(t).map((a) => `${a.code} ${a.name ?? '?'}`)
+  assert.deepEqual(n('Improvers (INS 1101, INS 1100)'), ['1101 Protease', '1100 Amylase']); assert.deepEqual(n('INS 1109'), ['1109 ?']); assert.deepEqual(n('Colour (INS 150d), INS 160a'), ['150d Caramel colour', '160a Carotene or paprika colour'])
+  assert.deepEqual(n('Emulsifiers (INS 322(i), 471 & 476)'), ['322 Lecithin', '471 Mono and diglycerides', '476 PGPR']); assert.deepEqual(n('cocoa butter, emulsifiers (322, 476), sugar'), ['322 Lecithin', '476 PGPR']); assert.deepEqual(n('stabilizer 339 (ii)'), ['339 Sodium phosphate'])
+  assert.deepEqual(n('Energy 521 kcal, serve 150 g, colours 100 g, Emulsifier 250 mg, 388 001'), [])
+})

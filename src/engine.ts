@@ -279,12 +279,25 @@ export const INS: Record<string, [name: string, job: string]> = {
   '331': ['Sodium citrate', 'Controls sourness'], '412': ['Guar gum', 'Thickens'], '415': ['Xanthan gum', 'Thickens'], '440': ['Pectin', 'Sets jam'], '471': ['Mono and diglycerides', 'Helps oil and water mix'],
   '500': ['Baking soda', 'Makes dough rise'], '503': ['Ammonium carbonate', 'Makes biscuits rise'], '551': ['Silica', 'Stops powder from clumping'], '621': ['MSG', 'Makes savoury taste stronger'],
   '627': ['Disodium guanylate', 'Makes savoury taste stronger'], '631': ['Disodium inosinate', 'Makes savoury taste stronger'], '635': ['Disodium ribonucleotides', 'Makes savoury taste stronger'],
+  // names from the international numbering system (Codex CXG 36)
+  '120': ['Carmine', 'Gives a red colour. Made from insects'], '122': ['Carmoisine', 'Gives a red colour'], '124': ['Ponceau 4R', 'Gives a red colour'], '127': ['Erythrosine', 'Gives a pink colour'], '129': ['Allura red', 'Gives a red colour'], '132': ['Indigotine', 'Gives a blue colour'], '133': ['Brilliant blue', 'Gives a blue colour'], '141': ['Copper chlorophyll', 'Gives a green colour'], '162': ['Beet red', 'Gives a red colour'], '163': ['Anthocyanin', 'Gives a purple colour, from fruit'], '170': ['Calcium carbonate', 'Chalk. Stops powder from clumping'], '171': ['Titanium dioxide', 'Gives a white colour'],
+  '200': ['Sorbic acid', 'Slows mould'], '220': ['Sulphur dioxide', 'Keeps colour and slows spoiling. A sulphite'], '234': ['Nisin', 'Slows bacteria'], '250': ['Sodium nitrite', 'Keeps meat pink and slows bacteria'], '262': ['Sodium acetate', 'Controls sourness and slows spoiling'], '270': ['Lactic acid', 'Adds sourness'], '281': ['Sodium propionate', 'Slows mould in bread'], '307': ['Vitamin E', 'Slows oil from going stale'],
+  '332': ['Potassium citrate', 'Controls sourness'], '333': ['Calcium citrate', 'Controls sourness'], '334': ['Tartaric acid', 'Adds sourness'], '338': ['Phosphoric acid', 'Adds sourness'], '339': ['Sodium phosphate', 'Keeps milk powder smooth'], '340': ['Potassium phosphate', 'Controls sourness and texture'], '341': ['Calcium phosphate', 'Makes dough rise, stops clumping'],
+  '401': ['Sodium alginate', 'Thickens. From seaweed'], '406': ['Agar', 'Sets jelly. From seaweed'], '407': ['Carrageenan', 'Thickens. From seaweed'], '410': ['Locust bean gum', 'Thickens'], '414': ['Gum arabic', 'Thickens'], '420': ['Sorbitol', 'Sweetens and keeps food moist'], '422': ['Glycerol', 'Keeps food moist'], '428': ['Gelatine', 'Sets jelly. Made from animals'],
+  '450': ['Diphosphate', 'Makes dough rise, holds water'], '451': ['Triphosphate', 'Holds water, keeps texture'], '452': ['Polyphosphate', 'Holds water, keeps texture'], '460': ['Cellulose', 'Adds bulk, stops clumping'], '466': ['Cellulose gum', 'Thickens'], '476': ['PGPR', 'Makes melted chocolate flow'], '481': ['Sodium stearoyl lactylate', 'Keeps bread soft'], '491': ['Sorbitan monostearate', 'Helps oil and water mix'],
+  '501': ['Potassium carbonate', 'Controls sourness, firms noodles'], '504': ['Magnesium carbonate', 'Stops powder from clumping'], '508': ['Potassium chloride', 'Salty taste, sets gels'], '509': ['Calcium chloride', 'Keeps food firm'], '516': ['Calcium sulphate', 'Sets tofu, helps flour'], '575': ['Glucono delta-lactone', 'Adds slow sourness'], '900': ['Dimethylpolysiloxane', 'Stops oil from foaming'], '901': ['Beeswax', 'Makes sweets shine'], '903': ['Carnauba wax', 'Makes sweets shine'], '920': ['L-cysteine', 'Softens dough'],
+  '950': ['Acesulfame K', 'A sweetener without sugar'], '951': ['Aspartame', 'A sweetener without sugar'], '955': ['Sucralose', 'A sweetener without sugar'], '960': ['Steviol glycosides', 'A sweetener from stevia leaves'], '965': ['Maltitol', 'Sweetens, with fewer calories than sugar'], '967': ['Xylitol', 'Sweetens, with fewer calories than sugar'],
+  '1100': ['Amylase', 'An enzyme that helps dough'], '1101': ['Protease', 'An enzyme that softens dough'], '1102': ['Glucose oxidase', 'An enzyme that helps dough'], '1104': ['Lipase', 'An enzyme that helps dough and taste'], '1422': ['Modified starch', 'Thickens'], '1442': ['Modified starch', 'Thickens'], '1520': ['Propylene glycol', 'Keeps food moist'],
 }
+/** One number, or a list of them: "INS 330", "INS 322(i), 471 & 476". A number with a unit behind it is an amount. */
+const CODE = '\\d{3,4}[a-f]?(?: ?\\([ivx]+\\))?(?![\\d.%]| ?(?:g|mg|kg|ml|kcal)\\b)'
+const CODES = new RegExp(`(?:\\b(?:ins|e)[ .-]{0,3}|\\b(?:emulsifi?ers?|stabili[sz]ers?|(?:acidity )?regulators?|raising agents?|leavening agents?|colou?rs?|preservatives?|antioxidants?|thickeners?|enhancers?|humectants?|anti ?-?caking agents?|sweeteners?|improvers?|flour treatment agents?|gelling agents?)[^a-z0-9]{1,3})((?:${CODE})(?:[ ,&/+)(\\]\\[-]{1,4}(?:and )?(?:ins |e ?)?(?:${CODE}))*)`, 'g')
 export function readAdditives(text: string): { code: string; name?: string; job?: string }[] {
   const out = new Map<string, { code: string; name?: string; job?: string }>()
-  for (const m of clean(text).matchAll(/\b(?:ins|e)[ -]?(\d{3,4})\b/g)) {
-    const i = INS[m[1]] ?? INS[m[1].slice(0, 3)]
-    out.set(m[1], { code: m[1], name: i?.[0], job: i?.[1] })
+  for (const m of clean(text).matchAll(CODES)) for (const [, n, part] of m[1].matchAll(/(\d{3,4})([a-f]?)/g)) {
+    // "150d" is a kind of 150. But 1101 has nothing to do with 110, so a number we do not know stays unknown
+    const code = n + part, i = INS[code] ?? INS[n]
+    out.set(code, { code, name: i?.[0], job: i?.[1] })
   }
   return [...out.values()]
 }
@@ -313,7 +326,7 @@ function walk(s: string, within?: string): Item[] {
   return cut(s).flatMap((x) => {
     const groups: string[] = []; let base = '', d = 0
     for (const c of x) { if (')]'.includes(c) && !--d) continue; if (d) groups[groups.length - 1] += c; else if (!'(['.includes(c)) base += c; if ('(['.includes(c) && !d++) groups.push('') }
-    const share = groups.filter((g) => /^[\d.]+ ?%$/.test(g.trim())), codes = groups.filter((g) => /^(?:(?:ins|e)[ -]?\d{3,4}[a-z]?[\s,&]*(?:and )?)+$/i.test(g.trim())), subs = groups.filter((g) => !codes.includes(g) && cut(g).length > 1)
+    const share = groups.filter((g) => /^[\d.]+ ?%$/.test(g.trim())), codes = groups.filter((g) => /^(?:(?:ins|e)?[ .-]{0,2}\d{3,4}[a-z]?(?: ?\([ivx]+\))?[\s,&]*(?:and )?)+$/i.test(g.trim())), subs = groups.filter((g) => !codes.includes(g) && cut(g).length > 1)
     const kept = groups.filter((g) => !share.includes(g) && !codes.includes(g) && !subs.includes(g)), name = [base.replace(/\s+/g, ' ').trim(), ...kept.map((g) => `(${g})`)].join(' ').trim()
     const adds = readAdditives(`${base} ${codes.join(' ')}`).map((a) => (a.name ? `INS ${a.code} is ${a.name}. ${a.job}` : `INS ${a.code}. We do not know this one yet`))
     return [{ name, notes: [...share, ...MEANS.filter(([re]) => re.test(name)).map((m) => m[1]), ...adds, ...(within ? [`Part of the ${within.toLowerCase()}`] : [])] }, ...subs.flatMap((g) => walk(g, base.trim()))]
