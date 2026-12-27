@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { check, checkAll, unclear, readDate, readNutrition, readAdditives, daysLeft, saltShare, firstIngredient, tidy, search, flatLabel, dietCheck, clash, foundWords, byDay, dayName, logFrom, stamp, trim, type Did } from './engine.ts'
+import { addsUp, withTable, check, checkAll, unclear, readDate, readNutrition, readAdditives, daysLeft, saltShare, firstIngredient, tidy, search, flatLabel, dietCheck, clash, foundWords, byDay, dayName, logFrom, stamp, trim, type Did } from './engine.ts'
 
 const salted = 'Ingredients: Potatoes (62%), Edible Vegetable Oil (Palmolein), Iodised Salt, Antioxidant (INS 319). May contain traces of nuts.'
 const masala = 'Potatoes, Seasoning [Wheat Flour, Sugar]. Contains wheat. May contain traces of peanuts.'
@@ -245,3 +245,11 @@ test('an additive number is only given its own name', () => {
   assert.deepEqual(n('Emulsifiers (INS 322(i), 471 & 476)'), ['322 Lecithin', '471 Mono and diglycerides', '476 PGPR']); assert.deepEqual(n('cocoa butter, emulsifiers (322, 476), sugar'), ['322 Lecithin', '476 PGPR']); assert.deepEqual(n('stabilizer 339 (ii)'), ['339 Sodium phosphate'])
   assert.deepEqual(n('Energy 521 kcal, serve 150 g, colours 100 g, Emulsifier 250 mg, 388 001'), [])
 })
+test('the numbers check each other, and a second look only counts when it helps', () => {
+  const good = 'Energy 529 kcal\nTotal fat 28.7 g\nCarbohydrate 60.6 g\nProtein 7.9 g', bad = good.replace('28.7', '8.7')
+  assert.equal(addsUp(readNutrition(good)), true); assert.equal(addsUp(readNutrition(bad)), false); assert.equal(addsUp(readNutrition('Energy 529 kcal, Protein 7.9 g')), undefined)
+  assert.equal(readNutrition(withTable(bad, good)).fat, 28.7); assert.equal(withTable(good, bad), good + '\n' + bad); assert.equal(readNutrition(withTable(good, bad)).fat, 28.7)
+  assert.equal(readNutrition(withTable('Energy 529 kcal\nProtein 7.9 g', 'Total fat 28.7 g')).fat, 28.7); assert.equal(withTable(bad, 'Store in a cool place 25'), bad)
+  assert.equal(readNutrition('TotalFat(g) 14.5 0.4 1%').fat, 14.5)
+})
+test('tidying keeps a price that stands under its name', () => { assert.match(tidy('Batch no.\nM.R.P.\n:100.00\n(Incl.of all Taxes)'), /M\.R\.P\. :100\.00/) })

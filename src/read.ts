@@ -2,7 +2,7 @@
 import type { Close } from './data.ts'
 import { middle, trouble, type Why } from './clear.ts'
 import type { Reader, Seen, Word } from './reader.ts'
-import { ALLERGENS, CHOICES, check, type Nutrition } from './engine.ts'
+import { ALLERGENS, CHOICES, addsUp, check, readNutrition, withTable, type Nutrition } from './engine.ts'
 import { details } from './details.ts'
 import { findMark } from './mark.ts'
 
@@ -58,9 +58,17 @@ export function listBox(words: Spot[]): Box | null {
   return { x, y, w: Math.min(1 - x, Math.max(...l.map((o) => o.x + o.w)) - x + 0.06), h: Math.min(1 - y, Math.max(...l.map((o) => o.y + o.h)) - y + 0.06) }
 }
 /** The part of the photo around "MRP", "Pkd.", "Exp." and "see below", with room under it for the stamp. */
-export function dateBox(words: Spot[]): Box | null {
-  const l = words.filter((x) => /^\W*(?:m\.?r\.?p|pkd|pkg|exp(?:iry)?\b|mfd|mfg|batch|lot\b|usp|b\.?n\b|expiry|packaging|below|taxes)/i.test(x.text)); if (l.length < 2) return null
-  const x = Math.max(0, Math.min(...l.map((o) => o.x)) - 0.06), y = Math.max(0, Math.min(...l.map((o) => o.y)) - 0.03), r = Math.min(1, Math.max(...l.map((o) => o.x + o.w)) + 0.08), d = Math.min(1, Math.max(...l.map((o) => o.y + o.h)) + 0.2)
+export function dateBox(words: Spot[], wide = false): Box | null {
+  const l = words.filter((x) => /^\W*(?:m\.?r\.?p|packed|pkd|pkg|exp(?:iry)?\b|mfd|mfg|batch|lot\b|usp|b\.?n\b|expiry|packaging|below|taxes)/i.test(x.text)); if (l.length < 2) return null
+  const x = Math.max(0, Math.min(...l.map((o) => o.x)) - 0.06), y = Math.max(0, Math.min(...l.map((o) => o.y)) - 0.03), r = Math.min(1, Math.max(...l.map((o) => o.x + o.w)) + (wide ? 0.26 : 0.08)), d = Math.min(1, Math.max(...l.map((o) => o.y + o.h)) + 0.2)
+  return { x, y, w: r - x, h: d - y }
+}
+/** The part of the photo with the nutrition table, with room for its numbers, which stand to the right of the names. */
+export function tableBox(words: Spot[]): Box | null {
+  const l = words.filter((x) => /^\W*(?:energy|protein|carbohyd|total|satur|added|trans|sodium|cholest)[^,]*$/i.test(x.text))
+  // the same words also stand in sentences. In the table the names start right under each other
+  const under = (o: Spot) => l.filter((q) => Math.abs(q.x - o.x) < 0.05), c = l.map(under).sort((a, b) => b.length - a.length)[0] ?? []; if (c.length < 3) return null
+  const x = Math.max(0, Math.min(...c.map((o) => o.x)) - 0.04), y = Math.max(0, Math.min(...c.map((o) => o.y)) - 0.05), r = Math.min(1, Math.max(...c.map((o) => o.x + o.w)) + 0.24), d = Math.min(1, Math.max(...c.map((o) => o.y + o.h)) + 0.05)
   return { x, y, w: r - x, h: d - y }
 }
 /** The few largest words. A name printed up the side of a box counts too, so size is the short side. */
@@ -156,8 +164,12 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
       if (list && list.w * list.h < 0.7) text = merge((await look(f, 2400, best.turn, { x: part.x + list.x * part.w, y: part.y + list.y * part.h, w: list.w * part.w, h: list.h * part.h })).text, text)
       const found = starred(best.all)
       // the date and the price are often in a box of their own, faint and small. Look there again, closer
-      const has = details(text), box = has.useBy && has.mrp ? null : dateBox(at01)
-      if (box) for (const faint of [false, true]) { const near = await look(f, 1500, best.turn, { x: part.x + box.x * part.w, y: part.y + box.y * part.h, w: box.w * part.w, h: box.h * part.h }, faint); const more = details(near.text); if ((!has.useBy && more.useBy) || (!has.mrp && more.mrp)) { text += `\n${near.text}`; break } }
+      const has = details(text), missing = !has.useBy || !has.mrp
+      // the last try is wider: on some packs the price stands far to the right of its name
+      if (missing) for (const [faint, box] of [[false, dateBox(at01)], [true, dateBox(at01)], [false, dateBox(at01, true)]] as const) { if (!box) break; const near = await look(f, 1500, best.turn, { x: part.x + box.x * part.w, y: part.y + box.y * part.h, w: box.w * part.w, h: box.h * part.h }, faint); const more = details(near.text); if ((!has.useBy && more.useBy) || (!has.mrp && more.mrp)) { text += `\n${near.text}`; break } }
+      // the numbers check each other. If they do not add up, or one is missing, the table alone is read again, larger
+      const nut = readNutrition(text), table = nut.kcal !== undefined && !addsUp(nut) ? tableBox(at01) : null
+      if (table && table.w * table.h < 0.8) text = withTable(text, (await look(f, 1800, best.turn, { x: part.x + table.x * part.w, y: part.y + table.y * part.h, w: table.w * part.w, h: table.h * part.h })).text)
       out.push(text); sure = Math.min(sure, best.sure); lost += best.lost
       if (!page) { 
         page = best.c.toDataURL('image/webp', 0.85); words = at01; name = nameOf(best.all); dim = unread(best.c, best.all)

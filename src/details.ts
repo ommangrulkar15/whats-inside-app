@@ -37,7 +37,10 @@ export const addMonths = (iso: string, n: number) => { const [y, m, d] = iso.spl
 /** The last digit of a barcode is worked out from the others, so a misread number is caught. */
 export const goodCode = (c: string) => /^\d{8}$|^\d{12,13}$/.test(c) && [...c].reverse().slice(1).reduce((s, x, i) => s + +x * (i % 2 ? 1 : 3), +c.at(-1)!) % 10 === 0
 
+/** A label with columns can put the price on a line of its own. Only a number with paise is sure to be one. */
+export const priceRow = (t: string) => t.replace(/(m\.? ?r\.? ?p\.?[^\w\n]{0,6})\n([^\w\n]{0,4}\d{1,5}\.\d{2}(?!\d|\.\d| ?(?:per|\/|k?g\b|ml\b|%)))/gi, '$1 $2')
 export function details(text: string): Details {
+  text = priceRow(text)
   const t = mend(text), flat = t.replace(/\s+/g, ' '), out: Details = {}, all = dates(t), day = (h: Hit, last: boolean): Day => ({ iso: last ? h.to : h.from, ...(h.month && { month: true as const }) })
   let packed = all.find((h) => labelOf(t, h) === 'packed'), last = all.find((h) => labelOf(t, h) === 'last' && (!packed || h.to >= packed.from)); if (last) out.how = 'label'
   // "MFD. - USE BY: see below", and further down "AUG/26 - JUL/27": two dates with no label of their own, in one line or one under the other

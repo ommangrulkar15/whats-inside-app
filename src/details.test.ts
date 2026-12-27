@@ -31,3 +31,4 @@ test('a price never comes from the table of numbers, and a printer code is not a
   const d = details('MRP (incl. of all taxes):\n46.9 1.4 2%\nTotal Sugars (g) 43.0\n44474827/L10014398.001/00\nBN. k IF3431'); assert.equal(d.mrp, undefined); assert.equal(d.batch, 'KIF3431')
   assert.equal(details('M.R.P. Rs. 20/- (Incl. of all taxes)').mrp, 20); assert.equal(details('MRP ₹ 45.00\nUSP ₹0.45/g').mrp, 45); assert.equal(details('MRP ₹0.45/g').mrp, undefined)
 })
+test('a price on the line under its name', () => { assert.equal(details('Packed on.\n:Sept.2026\nM.R.P.\n:100.00\n(Incl.of all Taxes)').mrp, 100); assert.equal(details('MRP\n12.50 g').mrp, undefined); assert.equal(details('MRP:\n24\nBatch').mrp, undefined) })

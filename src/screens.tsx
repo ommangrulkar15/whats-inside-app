@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Compass, ThumbsDown, ThumbsUp, ChevronLeft as ArrowLeft, Camera, Pencil, Scale, ScanBarcode, ChevronRight, CircleAlert, Clock, Ellipsis, History, Undo2, Minus, Package, FlaskConical, Image as Pic, Keyboard, Plus, Search as Mag, TriangleAlert, Users, Wheat, X, Download, Upload, Trash2, ShieldCheck, Sparkles, ScanLine } from 'lucide-react'
-import { ALLERGENS, CHOICES, EATS, HEAD, checkAll, firstIngredient, flatLabel, unclear, foundWords, search, readNutrition, salt, saltShare, tidy, todayIso, addDays, byDay, dayName, logFrom, trim, GROUPS } from './engine.ts'
+import { addsUp, ALLERGENS, CHOICES, EATS, HEAD, checkAll, firstIngredient, flatLabel, unclear, foundWords, search, readNutrition, salt, saltShare, tidy, todayIso, addDays, byDay, dayName, logFrom, trim, GROUPS } from './engine.ts'
 import { KINDS, isSample, kindOf, type Log, type Close, type Pack, type Person, type Practice } from './data.ts'
 import { Choose, phone } from './camera.tsx'
 import { stars } from './claims.ts'
@@ -15,7 +15,7 @@ import { Num, Pack3D, useLean } from './alive.tsx'
 import { FrontBack, InYourDay } from './front.tsx'
 import { byDate, day, left, useStore, said, printedDay, blocked, damaged, forget, release } from './store.tsx'
 import { Btn, Chip, Switch, Img, Lens, MarkIcon, Round, Seg, allergyLine, judge, markSays, mustCompare, buzz, lift, lifted, uid, useNav, type Tone } from './ui.tsx'
-import { Correct, DateSheet, EatSheet, IngredientsSheet, Line, MarkSheet, MoreSheet, NutritionSheet, PracticeSheet } from './sheets.tsx'
+import { SUM, Correct, DateSheet, EatSheet, IngredientsSheet, Line, MarkSheet, MoreSheet, NutritionSheet, PracticeSheet } from './sheets.tsx'
 import { lookUp, seeMark, searchName, type Near, listBox, readBarcode, readPhotos, thumb, type Reading, type Spot } from './read.ts'
 
 export const spring = { type: 'spring', stiffness: 300, damping: 26 } as const
@@ -163,9 +163,10 @@ export function Scan({ ask, over, code: from0 }: { ask?: string; over?: string; 
     return <section className="litv"><header className="bar"><Round label="Back" onClick={() => setLit(null)}><ArrowLeft /></Round><b>What we read</b></header>
       <div className="litpage"><img src={lit.urls[0]} alt="Your photo, with the warning words lit up" />{lit.words.filter((x) => hot(x.text.replace(/[^\w]/g, ''))).slice(0, 40).map((x, i) => <motion.i key={i} style={{ left: `${x.x * 100}%`, top: `${x.y * 100}%`, width: `${x.w * 100}%`, height: `${x.h * 100}%` }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.15 + Math.min(i, 8) * 0.07, duration: 0.25 }} />)}{!lit.sure && lit.dim.map((b, i) => <s key={i} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />)}</div>
       {!lit.sure && lit.dim.length > 0 && <p className="dimnote"><i aria-hidden />We could not read the striped {lit.dim.length === 1 ? 'part' : 'parts'}, and maybe more.{lit.why ? ` ${{ dark: 'It is dark there.', shine: 'Shine covers it.', blur: 'It is blurry.', far: 'The print is very small.' }[lit.why]}` : ''}</p>}
-      <dl>{([['Allergy words', warns || 'Not found'], ['Ingredients', list ? String(list) : headed ? 'Read as one text' : 'Not found'], ['Numbers', nums ? String(nums) : 'Not found'], ['Price', p.mrp !== undefined ? `₹${p.mrp}` : 'Not found'], ['Use by', p.useBy ? `${printedDay(p.useBy, p.useByMonth)}${p.dateHow === 'order' ? '?' : ''}` : 'Not found']] as const).map(([a, b], k) => <motion.div key={a} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: 0.35 + k * 0.07 }}><dt>{a}</dt><dd className={b === 'Not found' ? 'warn' : ''}>{b}</dd></motion.div>)}</dl>
+      <dl>{([['Allergy words', warns || 'Not found'], ['Ingredients', list ? String(list) : headed ? 'Read as one text' : 'Not found'], ['Numbers', !nums ? 'Not found' : addsUp(p.nut) === false ? `${nums}, please check` : String(nums)], ['Price', p.mrp !== undefined ? `₹${p.mrp}` : 'Not found'], ['Use by', p.useBy ? `${printedDay(p.useBy, p.useByMonth)}${p.dateHow === 'order' ? '?' : ''}` : 'Not found']] as const).map(([a, b], k) => <motion.div key={a} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: 0.35 + k * 0.07 }}><dt>{a}</dt><dd className={/^Not found|check$/.test(b) ? 'warn' : ''}>{b}</dd></motion.div>)}</dl>
       <label className="field naming"><span>Name of this pack</span><input value={p.name} placeholder="For example, milk powder" onChange={(e) => setLit({ ...lit, pack: { ...p, name: e.target.value } })} /></label>
       {!p.useBy && headed && <div className="nodate"><p><b>No date on this side.</b> Companies often print it somewhere else, in faint letters.</p><Btn kind="edge" onClick={() => sheet('Find the date', <DateHunt p={p} save={(q) => { setLit({ ...lit, pack: q }); close(); say('Date added') }} />)}><Camera /> Help me find the date</Btn></div>}
+      {addsUp(p.nut) === false && <p className="note warn"><b>The numbers do not add up.</b> {SUM}</p>}
       {star && <p className="note"><b>There is a {star.sign} after “{star.claim}”.</b> {star.note ? 'We found its note too.' : 'A star leads to a small note, often on the back. The note can change what these words mean.'}</p>}
       {star && !headed && <Btn onClick={flip}><Camera /> Now show us the back</Btn>}
       {(!lit.sure || !headed) && !(star && !headed) && <p className="note warn">{headed ? 'We could not read all of this photo. Mark the ingredients and we read that part again, larger.' : 'We did not find an ingredients list. Mark it on the photo, or take it again, closer.'}</p>}

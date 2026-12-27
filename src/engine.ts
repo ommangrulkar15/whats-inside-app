@@ -1,4 +1,4 @@
-import { details, isDetail } from './details.ts'
+import { priceRow, details, isDetail } from './details.ts'
 // Reads label text. Rule for every function here: report only what is printed, and when unsure say so.
 
 export type FindKind = 'contains' | 'may' | 'unsure'
@@ -194,7 +194,7 @@ export function readNutrition(text: string): Nutrition {
     kcal: num(t, 'energy|calories', 'kcal'),
     sugar: num(t, 'total sugars?|of which sugars?|(?<!added )sugars?', 'g'),
     added: num(t, 'added sugars?', 'g'),
-    fat: num(t, 'total fat|(?<![a-z] )\\bfat', 'g'),
+    fat: num(t, 'total ?fat?(?![a-z])|(?<![a-z] )\\bfat', 'g'),
     satfat: num(t, 'saturated(?: fat(?:ty acids)?)?|saturates', 'g'),
     carbs: num(t, 'carbohydrates?', 'g'),
     protein: num(t, 'protein', 'g'),
@@ -209,10 +209,25 @@ export function readNutrition(text: string): Nutrition {
   for (const k in n) { const v = n[k as keyof Nutrition]; if (v === undefined || (k === 'kcal' ? v > 950 : k === 'sodium' ? v > 40000 : v > 100)) delete n[k as keyof Nutrition] }
   return n
 }
+/** Do fat, carbohydrate and protein make the printed calories? undefined when one of them was not read.
+ *  On our real packs the sum is within 2%. The room is for fibre, sweeteners and rounding. */
+export function addsUp(n: Nutrition): boolean | undefined {
+  if (n.kcal === undefined || n.fat === undefined || n.carbs === undefined || n.protein === undefined) return
+  return Math.abs(9 * n.fat + 4 * n.carbs + 4 * n.protein + 2 * (n.fibre ?? 0) - n.kcal) <= Math.max(25, n.kcal * 0.12) || Math.abs(9 * n.fat + 4 * n.carbs + 4 * n.protein - n.kcal) <= Math.max(25, n.kcal * 0.12)
+}
+const TABLE = /energy|protein|carbo|sugar|\bfat|total ?fa|satur|sodium|fib(?:re|er)/i
+/** Two readings of the same table, in the order that gives numbers that add up. The first number found for each name is the one used. */
+export function withTable(text: string, again: string): string {
+  const rows = again.split('\n').filter((l) => TABLE.test(l) && /\d/.test(l)).join('\n'); if (!rows) return text
+  const after = `${text}\n${rows}`, before = `${rows}\n${text}`, size = (t: string) => Object.keys(readNutrition(t)).length
+  if (addsUp(readNutrition(after))) return after
+  if (addsUp(readNutrition(before))) return before
+  return size(after) > size(text) ? after : text
+}
 /** Drops lines that are only shine and creases. A line with a warning or a known food word always stays. */
 export function tidy(text: string): string {
   const known = new RegExp(`(?<![a-z])(${[...new Set(Object.values(AVOID).flat())].map(esc).join('|')})(?![a-z])`)
-  return text.split('\n').map((l) => l.replace(/[|_~»«•“”<>\\]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l, i, all) => {
+  return priceRow(text).split('\n').map((l) => l.replace(/[|_~»«•“”<>\\]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l, i, all) => {
     const t = clean(l)
     // "Colour (INS" / "160a).": the end of a bracket the line above left open
     if (i && /\([^)]*$/.test(all[i - 1]) && /^[\w ,.-]{1,12}\)/.test(l)) return true
