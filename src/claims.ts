@@ -79,16 +79,17 @@ function leads(sign: string, text: string): string | null {
   return m ? short(m[0].slice(1).trim()) : null
 }
 export type Star = { claim: string; sign: string; /** what the sign leads to, when it is on the photo too */ note: string | null; /** false when the camera may have misread a star */ sure: boolean }
-/** Small signs printed after a word, like "Masala*". The camera often reads a star as ®, so those are asked about, not claimed. */
+/** What a star in a table of numbers leads to: "average values", "daily amounts". It says nothing about the claim on the front. */
+const TABLE = /^(?:approx|average|typical|values?|per serve|rda|gda|%|guideline|recommended|based on|calculated|percent|can be adjusted)/i, NUMBERS = /nutrition|information|per 100|amount|serv|energy|fat|sugar|protein|sodium|rda|gda|kcal|\d ?%$/i
+/** Small signs printed after a word, like "Masala*". */
 export function stars(text: string): Star[] {
   const out: Star[] = []
-  for (const l of text.split('\n').map(flat)) for (const m of l.matchAll(/((?:[\w&'.-]+,? ){0,3}(?:[A-Za-z]{3,}|\d ?%))([*^†‡®°])(?![\w*])/g)) {
-    const sign = m[2], sure = !/[®°]/.test(sign)
-    // ® after a name in capitals is what it looks like: a trade mark
-    if (!sure && !/[a-z]/.test(m[1].split(' ').at(-1)!)) continue
-    if (!out.some((s) => s.sign === sign)) out.push({ claim: m[1], sign, note: sure ? leads(sign, text) : null, sure })
+  for (const l of text.split('\n').map(flat)) for (const m of l.matchAll(/((?:[\w&'.-]+,? ){0,3}(?:[A-Za-z]{3,}|\d ?%))([*^†‡])(?![\w*])/g)) {
+    const sign = m[2], note = leads(sign, text)
+    if (NUMBERS.test(m[1]) || (note && TABLE.test(note.trim()))) continue
+    if (!out.some((s) => s.sign === sign)) out.push({ claim: m[1], sign, note, sure: true })
   }
-  return out.sort((a, b) => +b.sure - +a.sure)
+  return out
 }
 
 /** Front and back side by side. An empty list means we found nothing to line up, which proves nothing. */

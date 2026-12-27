@@ -34,10 +34,7 @@ function Two({ all, quiet, p }: { all: Pair[]; quiet: (x: Pair) => boolean; p: P
 /** Says that there is a small sign, and helps to find what it leads to. It never says what the note will mean. */
 function Sign({ p, x, find }: { p: Pack; x: Star; find: () => void }) {
   const { d } = useStore(), { say } = useNav(), [off, setOff] = useState(false), found = x.claim + x.sign
-  // the answer is written into the words we read, so it is never asked twice
-  const fix = (as: string) => d({ t: 'pack', pack: { ...p, text: p.text.replace(found, x.claim + as) } })
   if (off) return null
-  if (!x.sure) return <section className="sides"><small>After these words</small><q>{x.claim}</q><h2>There is a small sign. Is it a star?</h2><p>Look at your pack. A star (*) leads to a small note.</p><div className="two"><Btn onClick={() => fix('*')}>Yes, a star</Btn><Btn kind="edge" onClick={() => { fix(''); say('Thanks. We will not ask again') }}>No</Btn></div></section>
   return <section className="sides"><h2>{x.note ? `The ${x.sign} leads to a note` : `There is a ${x.sign} on this pack`}</h2><q>{found}</q>
     {x.note ? <><small>The note says</small><q>{x.note}</q></> : <><p>A {x.sign === '*' ? 'star' : 'sign like this'} leads to a small note, often on the back. The note can change what these words mean.</p><p><b>Turn the pack and look for the same {x.sign}</b></p><Btn onClick={find}><Camera /> Photograph the note</Btn><Btn kind="edge" onClick={() => setOff(true)}>I can’t find it</Btn></>}</section>
 }

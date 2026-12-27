@@ -4,7 +4,7 @@ import type { Eats, Event, Mark, Nutrition } from './engine.ts'
 export type Close = { src: string; x: number; y: number }
 export type Pack = {
   id: string; name: string; grams?: number; unit?: 'g' | 'ml'; text: string; img?: string
-  useBy?: string; dateBy?: 'print' | 'you'; nut: Nutrition; openedOn?: string; openDays?: number
+  useBy?: string; dateBy?: 'print' | 'you'; nut: Nutrition; /** how we know the last day, when it was not simply printed beside its label */ dateHow?: 'sum' | 'order'; /** only a month is printed */ useByMonth?: boolean; madeOn?: string; madeMonth?: boolean; /** printed price, and what they really paid */ mrp?: number; paid?: number; unitPrice?: string; batch?: string; licence?: string; /** barcode number */ code?: string; care?: string; /** the web words are from another size of this pack */ near?: string; openedOn?: string; openDays?: number
   source: 'photo' | 'typed' | 'web' | 'sample'; added: string; food?: string; /** false until someone compares the words with the pack */ checked?: boolean; /** some of the print could not be read */ partly?: boolean
   /** seen on the front of the pack, never guessed */ mark?: Mark; noMark?: 'notfound' | 'notneeded'; back?: string; loose?: string[]
   /** words read on the front */ front?: string; /** someone said both sides are one pack */ same?: boolean; /** what the front of a sample prints */ says?: string; /** close-ups for the lens: the star, and the note it leads to */ zoom?: { star?: Close; note?: Close }

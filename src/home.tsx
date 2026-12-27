@@ -6,7 +6,7 @@ import { KINDS, isSample, kindOf, type Pack, type Person } from './data.ts'
 import { byDate, damaged, left, useStore } from './store.tsx'
 import { Btn, Img, Lens, MarkIcon, Round, buzz, lift, mustCompare, useNav } from './ui.tsx'
 import { avoidsOf, fact, spring, when } from './screens.tsx'
-import { Install } from './install.tsx'
+import { Install, Update } from './install.tsx'
 import { Pack3D, useLean } from './alive.tsx'
 import { Line } from './sheets.tsx'
 import { wasCut } from './read.ts'
@@ -36,6 +36,7 @@ export function Home() {
         {words.length > 0 && <section className="hiding"><h2><small>Hiding in your</small>small print</h2><div className="tiles">{words.slice(0, 8).map((x, k) => <motion.button type="button" key={x.word} whileTap={{ scale: 0.95 }} initial={{ x: 60, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ ...spring, delay: 0.08 + Math.min(k, 4) * 0.05 }} onClick={() => { buzz(); go('word', { w: x.word }) }}><b data-long={x.word.length > 10 || undefined}>{x.word}</b><small>on {x.on.length} {x.on.length === 1 ? 'pack' : 'packs'}</small><span>{x.on.slice(0, 2).map((o) => <Img key={o.id} p={s.packs.find((p) => p.id === o.id)!} />)}</span></motion.button>)}</div></section>}</div></header>
     {damaged() && <p className="note bad" role="alert"><b>We could not open what was saved here before.</b> People and what they avoid may be missing. Settings has the old data.</p>}
     {cut && <p className="note warn" role="status">The app closed while it was reading a photo, and that pack was not saved. We now read in a lighter way. Please scan it again.</p>}
+    <div className="pad slim"><Update /></div>
     <div className="pad"><AnimatePresence mode="popLayout" initial={false}>{old && <motion.section key={old.id} className="ask" exit={{ x: 160, opacity: 0 }}><Img p={old} /><div><small className="warn">{n === 1 ? '1 day' : `${n} days`} past its date</small><h2>Is this {old.name.toLowerCase()} still here?</h2><div className="two"><Btn onClick={() => d({ t: 'gone', id: old.id, label: `${old.name} taken off your shelf`, why: 'gone' })}>It is gone</Btn><Btn kind="edge" onClick={() => { d({ t: 'set', patch: { kept: { ...s.kept, [old.id]: t } } }); say('We will ask again tomorrow') }}>Still here</Btn></div></div></motion.section>}</AnimatePresence></div>
     <div className="shead"><h2>On your shelf</h2><button type="button" onClick={() => go('food', { tab: 'all' })}>See all {s.packs.length}</button></div>
     <div className="pad slim"><Pills on={sort} set={setSort} of={[['first', 'Use first'], ['new', 'Just added']]} label="Order" /></div>
@@ -82,7 +83,7 @@ function FirstHome({ cut }: { cut: boolean }) {
       <Btn onClick={() => go('scan')}><Camera /> Photograph the back</Btn></header>
     <div className="pad stack beginrest">{cut && <p className="note warn" role="status">The app closed while it was reading a photo, and that pack was not saved. We now read in a lighter way. Please scan it again.</p>}{damaged() && <p className="note bad" role="alert"><b>We could not open what was saved here before.</b> People and what they avoid may be missing. Settings has the old data.</p>}
       <div className="two"><Btn kind="edge" onClick={() => go('scan', { ask: 'barcode' })}><ScanBarcode /> Barcode</Btn><Btn kind="edge" onClick={() => go('scan', { ask: 'type' })}><Pencil /> Type it</Btn></div>
-      <Install first />
+      <Update /><Install first />
       {s.people.length ? <nav className="for light" aria-label="Who is it for?">{s.people.map((p) => <button type="button" key={p.id} onClick={() => go('person', { id: p.id })}><em>{p.name[0]}</em>For {p.name}</button>)}<button type="button" onClick={() => go('person')}><Plus />Add a person</button></nav>
         : <section className="ask first"><i aria-hidden>{['A', 'M', 'R'].map((x, k) => <motion.em key={x} initial={{ y: 16, opacity: 0, scale: 0.8 }} animate={{ y: 0, opacity: 1, scale: 1 }} transition={{ ...spring, delay: 0.3 + k * 0.12 }}>{x}</motion.em>)}</i><div><h2>Who eats at your home?</h2><p>Add each person and what they avoid. Then every pack is checked for them.</p><Btn onClick={() => go('person')}><Plus /> Add a person</Btn></div></section>}
       <motion.button type="button" className="line practise" whileTap={{ scale: 0.98 }} onClick={() => go('scan', { ask: 'sample' })}><img src="img/f-noodles.webp" alt="" /><span><b>No pack near you?</b><small>Practise with one of ours</small></span><ChevronRight className="go" /></motion.button>

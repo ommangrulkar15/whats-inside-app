@@ -2,8 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react'
 import { Check, Clock, TriangleAlert } from 'lucide-react'
-import { ALLERGENS, HEAD, checkAll, readDate, readNutrition } from './engine.ts'
-import { day } from './store.tsx'
+import { ALLERGENS, HEAD, checkAll, readNutrition } from './engine.ts'
+import { details } from './details.ts'
+import { printedDay } from './store.tsx'
 import type { Seen as News } from './reader.ts'
 import type { Person } from './data.ts'
 import { Btn, buzz } from './ui.tsx'
@@ -35,8 +36,8 @@ export function Reading({ first, seen, busy, people, stop }: { first?: string; s
   useEffect(() => { const t = setInterval(() => { const s = last.current; setAt(s.lines[s.read.at(-1) ?? 0]) }, 380); return () => clearInterval(t) }, [])
   useEffect(() => { const t = setInterval(() => setTip((n) => n + 1), 5000); return () => clearInterval(t) }, [])
   useEffect(() => { if (words.length) buzz() }, [words.length])
-  const found = useMemo(() => { const n = Object.keys(readNutrition(seen.text)).length, t = readDate(seen.text)?.iso; return { list: HEAD.test(seen.text), n, t } }, [seen.text])
-  const rows: [string, string, 'warn' | 'ok'][] = [['Allergy words', words.join(', '), 'warn'], ['Ingredients', found.list ? 'Found' : '', 'ok'], ['Numbers', found.n ? String(found.n) : '', 'ok'], ['Date', found.t ? day(found.t) : '', 'ok']]
+  const found = useMemo(() => { const n = Object.keys(readNutrition(seen.text)).length, t = details(seen.text).useBy; return { list: HEAD.test(seen.text), n, t } }, [seen.text])
+  const rows: [string, string, 'warn' | 'ok'][] = [['Allergy words', words.join(', '), 'warn'], ['Ingredients', found.list ? 'Found' : '', 'ok'], ['Numbers', found.n ? String(found.n) : '', 'ok'], ['Date', found.t ? printedDay(found.t.iso, found.t.month) : '', 'ok']]
   const say = !lines.length ? (busy === 0 && !page ? 'Getting ready' : 'Looking for print') : `Reading line ${Math.min(read.length + 1, lines.length)} of ${lines.length}`
   return <section className="reading"><div className="hero"><i className="burst" /><div className="readpage">{src && <img ref={img} src={src} alt="" onLoad={measure} />}
       {lines.map((b, i) => <i key={i} data-read={done.has(i) || undefined} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%`, '--n': Math.min(i, 24) } as React.CSSProperties} />)}

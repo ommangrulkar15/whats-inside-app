@@ -47,8 +47,8 @@ test('the sample kitchen opens, and its fronts line up with its backs', () => {
 })
 test('a small sign after a word is noticed, with its note or without', () => {
   assert.deepEqual(stars('Maggi\nMasala*\nCook for 2 minutes'), [{ claim: 'Masala', sign: '*', note: null, sure: true }])
-  assert.equal(stars('Milk Solids (23%*), Sugar. *Approximate Values.')[0].note, 'Approximate Values.')
-  assert.deepEqual(stars('Instant Noodles\nwith Seasoning®').map((s) => [s.claim, s.sure]), [['with Seasoning', false]])
+  // a star in the table of numbers says nothing about the food, and ®, ™ and © are not stars
+  for (const t of ['Milk Solids (23%*), Sugar. *Approximate Values.', 'Amount per 100 g*\n* Average values', 'Information^', 'EveryDay®\nDairy Creamer', 'Real™ Juice©']) assert.deepEqual(stars(t), [], t)
   assert.deepEqual(stars('#LetsmakeMAGGI Net 70 g. *Moomeadow is only a brand name.'), [])
   assert.equal(stars('Quality spices^ and Masala®')[0].sign, '^')
 })

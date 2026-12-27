@@ -1,3 +1,4 @@
+import { details, isDetail } from './details.ts'
 // Reads label text. Rule for every function here: report only what is printed, and when unsure say so.
 
 export type FindKind = 'contains' | 'may' | 'unsure'
@@ -27,7 +28,8 @@ export const CHOICES = ['Onion and garlic', 'Palm oil', 'Maida']
 
 /** Words that look like a match but are a different food. */
 const NOT: Record<string, RegExp> = {
-  Milk: /\bnon[- ]dairy\b|\b(coconut|almond|soya?|oat|rice|cashew) (milk|cream|yogh?urt|curd)\b|\b(peanut|cocoa|shea|almond|cashew|nut) butter\b|\bcream of tartar\b|\bcream crackers?\b/g,
+  // the maker's own name is not an ingredient: "Milk Producers' Union", "Milk Marketing Federation"
+  Milk: /\bmilk (?:producers?\b|marketing|union|federation|board|processing|specialit)|\b(?:dairy|milk) (?:pvt|ltd|private|limited|industries|farms?)\b|\bnon[- ]dairy\b|\b(coconut|almond|soya?|oat|rice|cashew) (milk|cream|yogh?urt|curd)\b|\b(peanut|cocoa|shea|almond|cashew|nut) butter\b|\bcream of tartar\b|\bcream crackers?\b/g,
   'Tree nuts': /\bground nuts?\b|\bcoco nuts?\b/g,
   Meat: /\b(?:soya?|plant[- ]based|vegan|veg|mock|coconut) (?:meat|chicken|mutton|ham)\b|\b(?:meat|chicken|mutton) (?:curry )?masala\b|\bbutton\b/g,
 }
@@ -78,7 +80,7 @@ function oneAway(a: string, b: string): boolean {
 /** Letters a camera mixes up share one shape: "mllk" and "m1lk" look like "milk", "wheal" like "wheat", "egq" like "egg". */
 const shape = (w: string) => w.replace(/rn/g, 'm').replace(/[il1!|jt]/g, 'l').replace(/0/g, 'o').replace(/[gq9]/g, 'g').replace(/[ce]/g, 'c').replace(/[bh8]/g, 'b').replace(/5/g, 's').replace(/[uvy]/g, 'u')
 /** Real words that only share a shape with something to avoid. */
-const REAL = new Set(['meal', 'dahl', 'luna', 'ill', 'lit', 'till', 'rat', 'me at'])
+const REAL = new Set(['better', 'bitter', 'batter', 'meal', 'dahl', 'luna', 'ill', 'lit', 'till', 'rat', 'me at'])
 /** The words of the warning sentences: "Contains …" and "May contain …". */
 function warningWords(t: string): string[] {
   return [...t.matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => m[1].split(/\b(?:nutrition|ingredients?|net|mfd|mfg|best|use|store|batch|mrp)\b/)[0].match(/[a-z0-9]{3,}/g) ?? [])
@@ -214,6 +216,7 @@ export function tidy(text: string): string {
     const t = clean(l)
     // "Colour (INS" / "160a).": the end of a bracket the line above left open
     if (i && /\([^)]*$/.test(all[i - 1]) && /^[\w ,.-]{1,12}\)/.test(l)) return true
+    if (isDetail(l)) return true
     // the size, and whatever comes right after a warning: it may be its last word
     if (/\bnet\b.{0,12}\d/.test(t) || (i && /contain|traces/i.test(all[i - 1]) && /[a-z]{2}/.test(t))) return true
     if (known.test(t) || new RegExp(MAY.source).test(t) || /\d{1,2}[./-]\d{1,2}[./-]\d{2}/.test(t)) return true
@@ -234,27 +237,7 @@ const iso = (y: number, m: number, d: number): string | null => {
   return `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
 /** Indian packs print day first. A month and year alone means the last day of that month. */
-export function readDate(text: string): { iso: string; raw: string } | null {
-  const t = clean(text)
-  const label = t.match(/(use by|best before|expiry|expires|exp\.?|bb\.?)(?: date)?/g)
-  if (!label) return null
-  for (const m of t.matchAll(/(?:use by|best before|expiry|expires|exp\.?|bb\.?)(?: date)?[^0-9a-z]{0,6}/g)) {
-    const s = t.slice(m.index! + m[0].length, m.index! + m[0].length + 24)
-    const mon = MON.join('|')
-    const tries: [RegExp, (x: RegExpMatchArray) => string | null][] = [
-      [/^(\d{1,2})[ ./-](\d{1,2})[ ./-](\d{4}|\d{2})(?!\d)/, (x) => iso(+x[3], +x[2], +x[1])],
-      [new RegExp(`^(\\d{1,2})[ ./-]?(${mon})[a-z]*[ ./,-]*(\\d{4}|\\d{2})(?!\\d)`), (x) => iso(+x[3], MON.indexOf(x[2]) + 1, +x[1])],
-      [new RegExp(`^(${mon})[a-z]*[ ./,-]*(\\d{4}|\\d{2})(?!\\d)`), (x) => { const mm = MON.indexOf(x[1]) + 1, y = +x[2]; return iso(y, mm, new Date(Date.UTC(y < 100 ? 2000 + y : y, mm, 0)).getUTCDate()) }],
-      [/^(\d{1,2})[./-](\d{4})(?!\d)/, (x) => { const mm = +x[1], y = +x[2]; return mm > 12 ? null : iso(y, mm, new Date(Date.UTC(y, mm, 0)).getUTCDate()) }],
-    ]
-    for (const [re, f] of tries) {
-      const x = s.match(re)
-      const v = x && f(x)
-      if (x && v) return { iso: v, raw: (m[0] + x[0]).trim().toUpperCase() }
-    }
-  }
-  return null
-}
+export function readDate(text: string): { iso: string } | null { const d = details(text); return d.useBy && d.how !== 'order' ? { iso: d.useBy.iso } : null }
 export const todayIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)
 export const daysLeft = (day: string, today = todayIso()) => Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 864e5)
@@ -338,7 +321,7 @@ function walk(s: string, within?: string): Item[] {
 }
 /** One line for each printed ingredient, and the printed warnings. Empty when the print cannot be split without guessing. */
 /** "Ingredients", also when the edge of the photo cut its first letters off. */
-export const HEAD = /(?:\bingredients?|\b[a-z]{0,6}dients)\b\s*[:-]?\s*/i
+export const HEAD = /(?:\bingredients?|\b[a-z]{0,6}d[il1]ents)\b\s*[:-]?\s*/i
 export function flatLabel(text: string): { items: Item[]; warnings: string[] } {
   const t = text.replace(/\s+/g, ' ').trim(), low = clean(t), head = t.match(HEAD)
   let items: Item[] = []

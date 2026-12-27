@@ -234,3 +234,8 @@ test('the worse a warning is read, the less it may look clean', () => assert.equ
 test('the size and the end of a warning are not thrown away as scraps', () => {
   assert.equal(tidy('Net 70 g\nlil\nContains wheat and\nnu\nxz'), 'Net 70 g\nContains wheat and\nnu'); assert.equal(kind(tidy('Contains wheat and\nnu\nxz'), 'Peanuts'), 'unsure')
 })
+test('cocoa butter over two lines, and milk in the name of the maker, are not milk', () => {
+  assert.equal(kind("Ngredlents: Cocoa solids, sugar, cocoa\nbutter, emulsifiers (322, 476).\nManufactured by:\nDistrict Co-operative\nMilk Producers' Union Ltd.\nCo-operative Milk\nMarketing Federation Ltd.", 'Milk'), null)
+  assert.equal(kind('Milk solids, sugar. Mfd by Hill Dairy Pvt Ltd', 'Milk'), 'contains'); assert.ok(flatLabel('ngredlents: Cocoa solids, sugar, cocoa\nbutter, emulsifiers (322, 476).').items.length > 2)
+})
+test('"a better texture" is not a misread butter, but "buttcr" is', () => { assert.equal(kind('For a better texture. Cocoa solids', 'Milk'), null); assert.equal(kind('sugar, buttcr, salt', 'Milk'), 'unsure') })

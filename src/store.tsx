@@ -101,4 +101,6 @@ export function endDay(p: Pack): string | undefined {
 }
 export const left = (p: Pack) => { const e = endDay(p); return e === undefined ? undefined : daysLeft(e) }
 export const byDate = (a: Pack, b: Pack) => (left(a) ?? 9e9) - (left(b) ?? 9e9)
+/** A printed day in words. When only a month was printed, only the month is shown. */
+export const printedDay = (iso: string, month?: boolean) => month ? new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 export const day = (iso: string, long = false) => new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: long ? 'long' : 'short', ...(long ? { weekday: 'long' } : {}), ...(iso.slice(0, 4) !== todayIso().slice(0, 4) ? { year: 'numeric' } : {}) } as Intl.DateTimeFormatOptions)

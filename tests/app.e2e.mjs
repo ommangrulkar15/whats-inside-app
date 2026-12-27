@@ -33,6 +33,13 @@ const one = (more = {}, people = []) => ({ packs: [{ id: 'a', name: 'Milk bar', 
 const back = async (x) => { await x.still(); await x.p.getByRole('button', { name: 'Back', exact: true }).click(); await x.still() }
 const open = async (x, name) => { await x.still(); await x.p.locator('.shelf button', { hasText: name }).click(); await x.still() }
 const picture = async (x, name, blur = 0) => ({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(await x.p.evaluate(async ([name, blur]) => { const i = await createImageBitmap(await (await fetch(name)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.fillStyle = '#9a8a72'; g.fillRect(0, 0, c.width, c.height); g.filter = blur ? `blur(${blur}px)` : 'none'; g.drawImage(i, 0, 0); return c.toDataURL('image/png').split(',')[1] }, [name, blur]), 'base64') })
+/** Adds photos the way a person does: each one can be cropped, then all are read together. */
+const snap = async (x, file, crop = false) => {
+  await x.p.locator('.scan input[type=file]').setInputFiles(file); await x.p.locator('.keep').waitFor()
+  if (crop) { await x.p.waitForTimeout(200); const h = await x.p.locator('.keep [data-c="00"]').boundingBox(); await x.p.mouse.move(h.x + 24, h.y + 24); await x.p.mouse.down(); await x.p.mouse.move(h.x + 60, h.y + 60, { steps: 4 }); await x.p.mouse.up() }
+  await x.p.getByRole('button', { name: crop ? 'Keep only this part' : 'Use this photo' }).click(); await x.p.locator('.sides3').waitFor()
+}
+const readNow = (x) => x.p.getByRole('button', { name: /^Read th/ }).click()
 const saved = (x) => x.p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('whats-inside-app'); r.onsuccess = () => { const t = r.result.transaction(['packs', 'rest']), a = t.objectStore('packs').getAll(), b = t.objectStore('rest').get('state'), c = t.objectStore('rest').get('damaged'); t.oncomplete = () => { r.result.close(); ok({ packs: a.result, rest: b.result, old: c.result }) } } }))
 
 // one at a time: two readers at once can fill the memory of a small computer
@@ -47,7 +54,7 @@ test('it starts empty, and asks who eats here', async () => {
 })
 test('a photo is read, and with an allergy at home the words must be compared first', async () => {
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Fish'] }])); await x.tab('Scan')
-  await x.p.locator('.scan input[type=file]').setInputFiles(await picture(x, 'img/b-salted.webp')); await x.p.getByText('Tara: not checked yet').waitFor()
+  await snap(x, await picture(x, 'img/b-salted.webp')); await readNow(x); await x.p.getByText('Tara: not checked yet').waitFor()
   await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 })
   await x.p.getByRole('heading', { name: 'Compare the words first' }).waitFor(); assert.equal(await x.p.getByRole('button', { name: 'I ate this' }).count(), 0)
   await x.p.locator('.action').getByRole('button', { name: 'Compare the words' }).click()
@@ -94,17 +101,30 @@ test('"I ate this" chooses nobody, and warns the person who avoids it', async ()
 test('a photo with no words gives help, never an answer', async () => {
   const x = await phone(); await x.tab('Scan')
   const blank = Buffer.from(await x.p.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 800; const g = c.getContext('2d'); g.fillStyle = '#998877'; g.fillRect(0, 0, 600, 800); return c.toDataURL('image/png').split(',')[1] }), 'base64')
-  await x.p.locator('.scan input[type=file]').setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: blank })
+  await snap(x, { name: 'blank.png', mimeType: 'image/png', buffer: blank }); await readNow(x)
   await x.p.getByRole('alert').getByText(/could not read this photo|print is too small/).waitFor({ timeout: 60000 }); await x.close()
 })
 test('a blurry photo can wait on the shelf, and is read again in its place', async () => {
-  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Tree nuts'] }])); await x.tab('Scan'); const scan = x.p.locator('.scan input[type=file]')
-  await scan.setInputFiles(await picture(x, 'img/b-salted.webp', 14)); await x.p.getByRole('alert').getByText('Nothing is checked for Tara yet.').waitFor({ timeout: 60000 })
+  const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Tree nuts'] }])); await x.tab('Scan')
+  await snap(x, await picture(x, 'img/b-salted.webp', 14)); await readNow(x); await x.p.getByRole('alert').getByText('Nothing is checked for Tara yet.').waitFor({ timeout: 60000 })
   await x.p.getByRole('button', { name: 'Save it as not read' }).click(); await x.p.locator('.shelf button', { hasText: /read yet/i }).click()
   assert.doesNotMatch(await x.p.locator('.answer').innerText(), /nothing on the list/i)
-  await x.p.getByRole('button', { name: 'Photograph it again' }).click(); await scan.setInputFiles(await picture(x, 'img/b-salted.webp'))
+  await x.p.getByRole('button', { name: 'Photograph it again' }).click(); await snap(x, await picture(x, 'img/b-salted.webp')); await readNow(x)
   await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 }); await x.p.locator('.answer').getByText(/May contain nuts/).waitFor()
   assert.deepEqual((await saved(x)).packs.map((p) => !!p.text.trim()), [true, true]); await x.close()
+})
+test('front and back go in together, one is cropped, and the pack tells its whole story', async () => {
+  const x = await phone(); await x.tab('Scan'); await snap(x, await picture(x, 'img/b-noodles.webp'), true)
+  await x.p.getByRole('button', { name: /^Front/ }).click(); const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/f-noodles.webp')); await x.p.getByRole('button', { name: 'Use this photo' }).click()
+  await x.p.getByRole('button', { name: 'Read these 2 photos' }).click(); const name = x.p.getByLabel('Name of this pack'); await name.waitFor({ timeout: 60000 }); assert.match(await name.inputValue(), /twirlo/i); await name.fill('Test noodles')
+  await x.p.getByRole('button', { name: /Show me the answer/ }).click(); const card = x.p.locator('.aboutp'); assert.match(await card.innerText(), /Use by\s+6 Jun 2027/); assert.match(await card.innerText(), /Packed on\s+6 Sept? 2026/); assert.match(await card.innerText(), /₹15/)
+  await card.getByRole('button', { name: 'Edit' }).click(); await x.p.getByLabel('What you paid, ₹').fill('12'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await card.getByText('₹3 less').waitFor(); assert.equal((await saved(x)).packs[0].paid, 12); await x.close()
+})
+test('a barcode the list does not have: the photo is saved with it, and it is known next time', async () => {
+  const x = await phone(); await x.p.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, body: '' })); const ask = async () => { await x.p.getByRole('button', { name: /Use the barcode/ }).click(); await x.p.getByLabel('Number under the barcode').fill('8901234567890'); await x.p.getByRole('button', { name: 'Look it up' }).click() }
+  await x.tab('Scan'); await ask(); await x.p.getByRole('dialog').getByRole('button', { name: 'Photograph the back' }).click(); await x.p.waitForTimeout(400); await snap(x, await picture(x, 'img/b-biscuits.webp')); await readNow(x)
+  await x.p.getByLabel('Name of this pack').fill('Corner shop biscuits', { timeout: 60000 }); await x.p.getByRole('button', { name: /Show me the answer/ }).click(); await x.p.locator('.aboutp').waitFor(); await back(x)
+  await x.tab('Scan'); await ask(); await x.p.getByRole('dialog').getByLabel('Name', { exact: true }).waitFor(); assert.equal(await x.p.getByRole('dialog').getByLabel('Name', { exact: true }).inputValue(), 'Corner shop biscuits'); assert.equal(x.errors.splice(0).length, 1); await x.close()
 })
 test('damaged data is put aside, not lost and not shown as an empty avoid list', async () => {
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }]))
@@ -151,15 +171,15 @@ test('the camera and an upload are side by side, and a computer uses its own cam
   const x = await phone(); await x.tab('Scan'); const kind = async (name) => { const c = x.p.waitForEvent('filechooser'); await x.p.getByRole('button', { name }).click(); return (await c).element().getAttribute('capture') }
   assert.equal(await kind(/Photograph the back/), 'environment'); assert.equal(await kind('Upload a photo'), null); await x.close()
   const y = await phone({ hasTouch: false, isMobile: false, viewport: { width: 1280, height: 800 }, permissions: ['camera'] }); await y.tab('Scan'); await y.p.getByRole('button', { name: /Photograph the back/ }).click()
-  await y.p.getByRole('status').getByText(/Move closer|Looks sharp|Hold still|Too/).waitFor(); await y.p.getByRole('button', { name: 'Take the photo' }).click(); await y.p.getByText('Not checked yet').waitFor(); await y.close()
+  await y.p.getByRole('status').getByText(/Move closer|Looks sharp|Hold still|Too/).waitFor(); await y.p.getByRole('button', { name: 'Take the photo' }).click(); await y.p.getByRole('button', { name: 'Use this photo' }).click(); await y.p.getByRole('button', { name: 'Read this photo' }).waitFor(); await y.close()
 })
 test('a barcode is read on phones that cannot do it themselves', async () => {
   const x = await phone(); await x.p.evaluate(() => { delete window.BarcodeDetector })
   // EAN-13 of a made-up product, drawn here
   const buffer = Buffer.from(await x.p.evaluate(() => { const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'], R = L.map((s) => s.replace(/./g, (c) => 1 - c)), G = R.map((s) => [...s].reverse().join('')), d = '8901234567890', bits = '101' + [...d.slice(1, 7)].map((n, i) => (['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'][+d[0]][i] === 'L' ? L : G)[+n]).join('') + '01010' + [...d.slice(7)].map((n) => R[+n]).join('') + '101'; const c = document.createElement('canvas'); c.width = 800; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 800, 400); g.fillStyle = '#000'; [...bits].forEach((b, i) => +b && g.fillRect(100 + i * 6, 60, 6, 280)); return c.toDataURL().split(',')[1] }), 'base64')
   await x.p.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, body: '' })); await x.p.getByRole('button', { name: 'Barcode', exact: true }).click()
-  await x.p.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer }); await x.p.getByText('No match found').waitFor({ timeout: 15000 })
-  assert.equal(await x.p.getByRole('dialog').getByRole('textbox').inputValue(), '8901234567890'); assert.deepEqual(x.errors.splice(0), ['left the phone: world.openfoodfacts.org']); await x.close()
+  await x.p.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer }); await x.p.getByText('not on the free list yet').waitFor({ timeout: 15000 })
+  assert.equal(await x.p.getByRole('dialog').getByLabel('Number under the barcode').inputValue(), '8901234567890'); assert.deepEqual(x.errors.splice(0), ['left the phone: world.openfoodfacts.org']); await x.close()
 })
 test('every screen works for screen readers, in light and dark, and fits small phones', async () => {
   const x = await phone(); await kitchen(x); const axe = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8'), wrong = []

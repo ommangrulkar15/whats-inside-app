@@ -108,13 +108,19 @@ export function order(lines: Line[]): Line[][] {
     const row = up ? undefined : rows.filter((r) => Math.abs(r.y - y) < Math.min(r.h, h) * 0.5 && Math.max(r.h, h) < Math.min(r.h, h) * 2 && x0 - r.x1 < Math.min(r.h, h) * far && x0 - r.x1 > -h).sort((p, q) => q.x1 - p.x1)[0]
     if (row) { row.l.push(l); row.x1 = Math.max(row.x1, x1); row.y = y; row.h = h } else rows.push({ x0, x1, y, h, l: [l] })
   }
-  // Breuel's rule: a row comes before one below it, and before one to its right unless a row across both parts them
+  // cut the page where nothing is printed: first into columns, and where a line runs across them, into bands
   rows.sort((p, q) => p.y - q.y)
-  const over = (p: Row, q: Row) => Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > Math.min(p.x1 - p.x0, q.x1 - q.x0) * 0.25
-  const before = (p: Row, q: Row) => over(p, q) ? p.y < q.y : p.x0 < q.x0 && !rows.some((r) => r.y > Math.min(p.y, q.y) && r.y < Math.max(p.y, q.y) && over(r, p) && over(r, q))
-  const out: Row[] = [], seen = new Set<Row>()
-  const visit = (r: Row) => { if (seen.has(r)) return; seen.add(r); for (const q of rows) if (q !== r && !seen.has(q) && before(q, r)) visit(q); out.push(r) }
-  rows.forEach(visit)
+  const usual = mid(rows.map((r) => r.h)) || 1
+  const gaps = (l: Row[], from: (r: Row) => number, to: (r: Row) => number) => { const o = [...l].sort((p, q) => from(p) - from(q)), out: { at: number; size: number }[] = []; let end = to(o[0]); for (const r of o.slice(1)) { if (from(r) > end) out.push({ at: (from(r) + end) / 2, size: from(r) - end }); end = Math.max(end, to(r)) } return out.sort((p, q) => q.size - p.size) }
+  const read = (l: Row[]): Row[] => {
+    if (l.length < 2) return l
+    const x = gaps(l, (r) => r.x0, (r) => r.x1)[0]
+    if (x && x.size > usual * 0.5) return [...read(l.filter((r) => r.x0 < x.at)), ...read(l.filter((r) => r.x0 >= x.at))]
+    const y = gaps(l, (r) => r.y - r.h * 0.42, (r) => r.y + r.h * 0.42)[0]
+    if (y && y.size > 0) return [...read(l.filter((r) => r.y < y.at)), ...read(l.filter((r) => r.y >= y.at))]
+    return l
+  }
+  const out = read(rows)
   return out.map((r) => r.l)
 }
 /** Lines this unsure are mostly pictures and shine. They stay in `words`, and the ones as big as the print around them are named in `lost`. */
