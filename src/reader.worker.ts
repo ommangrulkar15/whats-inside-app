@@ -38,7 +38,7 @@ async function look(find: Awaited<ReturnType<typeof open>>, read: Read[], side0:
   const { width: W, height: H } = img, k = Math.min(1, side0 / Math.max(W, H)), w = Math.max(32, Math.round((W * k) / 32) * 32), h = Math.max(32, Math.round((H * k) / 32) * 32)
   const map = await find(cut(img, { cx: W / 2, cy: H / 2, w: W, h: H, ux: 1, uy: 0 }, w, h), w, h)
   onStep(0.4)
-  const all = boxes(map, w, h).map((r) => ({ ...r, cx: ((r.cx + 0.5) * W) / w, cy: ((r.cy + 0.5) * H) / h, w: (r.w * W) / w, h: (r.h * H) / h }))
+  const all = boxes(map, w, h).map((r) => ({ ...r, cx: ((r.cx + 0.5) * W) / w, cy: ((r.cy + 0.5) * H) / h, w: (r.w * W) / w, h: (r.h * H) / h, bend: r.bend && [r.bend[0], (r.bend[1] * w) / W] as [number, number] }))
   const tall = all.map((r) => Math.min(r.w, r.h)).sort((a, b) => a - b)[all.length >> 1] * 1.6
   // print that runs down the photo; a single letter or "1" is also higher than wide, but not longer than its neighbours are high
   const list = all.map((r) => r.h > r.w * 1.5 && r.h > tall ? quarter(r) : r)

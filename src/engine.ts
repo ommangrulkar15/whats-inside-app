@@ -17,20 +17,26 @@ export const AVOID: Record<string, string[]> = {
   Shellfish: ['झींगा', 'कोळंबी', 'crustacean', 'crustaceans', 'shellfish', 'prawn', 'prawns', 'shrimp', 'crab', 'lobster', 'mollusc', 'molluscs'],
   Sesame: ['तिल', 'तीळ', 'sesame', 'til', 'gingelly', 'tahini'],
   Mustard: ['सरसों', 'मोहरी', 'mustard', 'sarson', 'rai'],
+  // FSSAI has it declared from 10 mg/kg. Common on dried fruit
+  Sulphites: ['सल्फाइट', 'sulphite', 'sulphites', 'sulfite', 'sulfites', 'metabisulphite', 'metabisulfite', 'bisulphite', 'bisulfite', 'sulphur dioxide', 'sulfur dioxide'],
   'Onion and garlic': ['प्याज', 'कांदा', 'लहसुन', 'लसूण', 'onion', 'onions', 'garlic'],
   'Palm oil': ['पाम', 'पामोलीन', 'palm', 'palmolein', 'palm oil', 'palm kernel'],
   Maida: ['मैदा', 'maida', 'refined wheat flour'],
   Meat: ['मांस', 'चिकन', 'मटन', 'meat', 'chicken', 'mutton', 'lamb', 'beef', 'pork', 'bacon', 'ham', 'lard', 'tallow', 'animal fat', 'gelatin', 'gelatine'],
   Honey: ['शहद', 'मध', 'honey'],
 }
-export const ALLERGENS = ['Milk', 'Peanuts', 'Tree nuts', 'Wheat', 'Soy', 'Egg', 'Fish', 'Shellfish', 'Sesame', 'Mustard']
+export const ALLERGENS = ['Milk', 'Peanuts', 'Tree nuts', 'Wheat', 'Soy', 'Egg', 'Fish', 'Shellfish', 'Sesame', 'Mustard', 'Sulphites']
 export const CHOICES = ['Onion and garlic', 'Palm oil', 'Maida']
 
 /** Words that look like a match but are a different food. */
 const NOT: Record<string, RegExp> = {
   // the maker's own name is not an ingredient: "Milk Producers' Union", "Milk Marketing Federation"
   Milk: /\bmilk (?:producers?\b|marketing|union|federation|board|processing|specialit)|\b(?:dairy|milk) (?:pvt|ltd|private|limited|industries|farms?)\b|\bnon[- ]dairy\b|\b(coconut|almond|soya?|oat|rice|cashew) (milk|cream|yogh?urt|curd)\b|\b(peanut|cocoa|shea|almond|cashew|nut) butter\b|\bcream of tartar\b|\bcream crackers?\b/g,
-  'Tree nuts': /\bground nuts?\b|\bcoco nuts?\b/g,
+  // storage advice, not an ingredient
+  Peanuts: /\bfreshness of (?:the )?nuts?\b/g,
+  'Tree nuts': /\bground nuts?\b|\bcoco nuts?\b|\bfreshness of (?:the )?nuts?\b/g,
+  // one letter apart, and something else
+  Sulphites: /\b\w*sul(?:ph|f)ates?\b/g,
   Meat: /\b(?:soya?|plant[- ]based|vegan|veg|mock|coconut) (?:meat|chicken|mutton|ham)\b|\b(?:meat|chicken|mutton) (?:curry )?masala\b|\bbutton\b/g,
 }
 
@@ -152,6 +158,8 @@ function look(text: string, avoid: string, group: string, words: string[]): Find
       else return { avoid, kind: 'contains', word: w }
     }
   }
+  // a pack may print only the number: "Preservative (223)"
+  const so2 = group === 'Sulphites' && readAdditives(text).find((a) => /^22[0-8]$/.test(a.code)); if (so2) return { avoid, kind: 'contains', word: `ins ${so2.code}` }
   if (may) return may
   // "nuts" alone can include peanuts
   if (group === 'Peanuts' && /(?<![a-z])nuts?(?![a-z])/.test(t)) return { avoid, kind: 'may', word: 'nuts' }
@@ -180,18 +188,40 @@ export const checkAll = (text: string, avoids: string[]) =>
 
 // ---------- numbers ----------
 const num = (t: string, label: string, unit: string): number | undefined => {
-  const n = '(\\d+(?:[.,]\\d+)?)', named = t.match(new RegExp(`(?:${label}) ?[([] ?(${unit}) ?[)\\]][ :|-]{0,8}<?\\s*${n}(?=[*]?(?: |$))`))
+  // "3,4" is a misread point, but "285,57" is two numbers in a list
+  const n = '(\\d+(?:\\.\\d+|,\\d(?!\\d))?)', named = t.match(new RegExp(`(?:${label}) ?[([] ?(${unit}) ?[)\\]][ :|-]{0,8}<?\\s*${n}(?=[*,;:]*(?: |$)|,\\d)`))
   // "Protein (g) 6.5" is as common as "Protein 6.5 g"
-  const m = named ? [named[0], named[2], named[1]] : t.match(new RegExp(`(?:${label})[^0-9<]{0,24}<?\\s*${n}\\s*(${unit})\\b`))
+  const m = named ? [named[0], named[2], named[1]] : t.match(new RegExp(`(?:${label})(?:(?!energy|protein|carbo|sugar|\\bfat|sodium|chol|fib|satur|trans)[^0-9<]){0,24}<?\\s*${n}\\s*(${unit})\\b`))
   if (!m) return
   if (/^0\d/.test(m[1])) return // "08 g" is a lost decimal point, not 8
   const v = parseFloat(m[1].replace(',', '.'))
   return m[2] === 'mg' && unit !== 'mg' ? v / 1000 : v
 }
+const NAMED = /energy|calorie|protein|carbohyd|sugar|\bfat|total ?fa|satur|sodium|fib(?:re|er)|cholest/i
+/** The numbers of a table for 100 g or 100 ml. Packs print them in different ways, and each way is only used with a proof of its own. */
 export function readNutrition(text: string): Nutrition {
-  const t = clean(text)
+  const t = clean(text), lines = text.split('\n'), size = t.match(/\b(?:per serv(?:e|ing)|serv(?:e|ing) size|1 serv(?:e|ing))[^0-9%]{0,12}(\d{1,3}(?:\.\d)?) ?(?:g|gm|ml)\b/), S = size && +size[1] !== 100 ? +size[1] : 0
+  // two columns: the same step from the first number to the second in every row
+  const two = lines.filter((l) => NAMED.test(l)).map((l) => [...l.replace(/\([^)]*\)/g, ' ').replace(/\d[\d.,]* ?%/g, ' ').matchAll(/\d+(?:\.\d+)?/g)].map((m) => +m[0])).filter((x) => x.length > 1 && x[0] >= 1 && x[1] >= 1).map((x) => x[1] / x[0])
+  const step = [...two].sort((a, b) => a - b)[two.length >> 1], steady = two.length > 2 && Math.abs(step - 1) > 0.08 && two.filter((x) => Math.abs(x / step - 1) < 0.06).length >= two.length * 0.7
+  // the serving comes first, proven by its printed size, or by the words above the table when no size is printed
+  const later = steady && (S ? Math.abs((step * S) / 100 - 1) < 0.08 : /per serv(?:e|ing)\b.{0,60}\bper 100/.test(t) && !/per 100.{0,60}\bper serv/.test(t))
+  if (later) return plain(lines.map((l) => (NAMED.test(l) ? l.replace(/\d[\d.,]* ?%/g, ' ').replace(/(^[^\d(]*(?:\([^)]*\))?[^\d]*)\d+(?:\.\d+)?/, '$1') : l)).join('\n'))
+  const n = plain(text)
+  // only the serving is printed: worked out for 100
+  if (S && !steady && /per serv(?:e|ing) ?[(:]? ?\d/.test(t) && !/100 ?(?:g|gm|ml)\b/.test(t)) { for (const k in n) { const q = k as keyof Nutrition; n[q] = Math.round((n[q]! * 10000) / S) / 100 } return n }
+  if (addsUp(n)) return n
+  // on a tilted photo the numbers can slip to the next row. Moved back, they must make the printed calories
+  for (const by of [1, -1]) {
+    const cut = lines.map((l) => { const i = l.replace(/\([^)]*\)/g, (m) => '~'.repeat(m.length)).search(/\d/), name = NAMED.test(l); return name ? (i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i)]) : /^\W*\d/.test(l) ? ['', l] : [l, ''] })
+    const m = plain(cut.map(([a], i) => (NAMED.test(a) ? `${a} ${cut[i - by]?.[1] ?? ''}` : '')).join('\n')); if (addsUp(m)) { if (m.sodium === undefined && n.sodium !== undefined) m.sodium = n.sodium; return m }
+  }
+  return n
+}
+function plain(text: string): Nutrition {
+  const t = clean(text).replace(/\bkca[il1|]{1,2}(?![a-z])/g, 'kcal')
   const n: Nutrition = {
-    kcal: num(t, 'energy|calories', 'kcal'),
+    kcal: num(t, 'energy(?: value)?|calories', 'kcal'),
     sugar: num(t, 'total sugars?|of which sugars?|(?<!added )sugars?', 'g'),
     added: num(t, 'added sugars?', 'g'),
     fat: num(t, 'total ?fat?(?![a-z])|(?<![a-z] )\\bfat', 'g'),
@@ -199,6 +229,12 @@ export function readNutrition(text: string): Nutrition {
     carbs: num(t, 'carbohydrates?', 'g'),
     protein: num(t, 'protein', 'g'),
     fibre: num(t, 'fib(?:re|er)', 'g'),
+  }
+  // some tables print no unit at all: "Protein 2.1". Then the numbers only count when together they make the printed calories
+  if (n.kcal !== undefined && n.fat === undefined && n.carbs === undefined && /nutrition/.test(t)) {
+    const bare = (label: string) => { const m = t.match(new RegExp(`(?:${label}) ?[:|-]? ?(\\d{1,2}(?:\\.\\d{1,2})?)(?= |$)(?! ?%)`)); return m ? parseFloat(m[1]) : undefined }
+    const b: Nutrition = { kcal: n.kcal, protein: bare('protein'), carbs: bare('carbohydrates?'), fat: bare('total ?fat'), sugar: bare('total sugars?'), added: bare('added sugars?'), satfat: bare('saturated fat'), fibre: bare('fib(?:re|er)') }
+    if (addsUp(b)) Object.assign(n, b)
   }
   const mg = num(t, 'sodium', 'mg')
   const g = mg === undefined ? num(t, 'sodium', 'g') : undefined
@@ -223,6 +259,37 @@ export function withTable(text: string, again: string): string {
   if (addsUp(readNutrition(after))) return after
   if (addsUp(readNutrition(before))) return before
   return size(after) > size(text) ? after : text
+}
+const letters = (s: string) => clean(s).replace(/[^a-z0-9]/g, '')
+/** Is this a piece of what we have, give or take some misread letters? Its small parts must stand there in the same order, close together. */
+function piece(x: string, have: string): boolean {
+  if (x.length < 5) return false
+  if (have.includes(x)) return true
+  if (x.length < 14) return false
+  const parts = x.match(/.{4}/g)!
+  for (let from = have.indexOf(parts[0]), k = 0; k < 3; k++, from = have.indexOf(parts[k])) {
+    // the first part may be the misread one, so the search also starts from the second and the third
+    if (from < 0) continue
+    let at = from, hit = 0; for (const p of parts.slice(k)) { const q = have.indexOf(p, at); if (q >= 0 && q - at < 14) { hit++; at = q + 4 } }
+    if (hit >= Math.max(3, parts.length * 0.6)) return true
+  }
+  return false
+}
+/** Several photos around one label, as one text. The photo with the fullest list leads. At the edge of a round pack a line is
+ *  cut off, and "...sesame and milk" without its "may contain" says something else, so a piece of a line we already have is left out.
+ *  A piece that names a food we do not have yet always stays. */
+export function around(sides: string[]): string {
+  const full = sides.map((t) => [t, flatLabel(t).items.length] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); let all = full[0] ?? ''
+  for (const t of full.slice(1)) {
+    const have = letters(all), known = new Set(checkAll(all, ALLERGENS).map((f) => f.avoid))
+    // the letters at both ends of a cut line are often misread
+    all += '\n' + t.split('\n').filter((l, i, rows) => {
+      const x = letters(l), again = piece(x.slice(3, -3), have) || (x.length > 5 && have.includes(x))
+      // under a heading of its own, "Contains", the same words say more than they did before
+      return !again || /(?:contains?|allerg\w*|advice|information)\W*$/i.test(rows[i - 1] ?? '') || checkAll(l, ALLERGENS).some((f) => !known.has(f.avoid))
+    }).join('\n')
+  }
+  return all
 }
 /** Drops lines that are only shine and creases. A line with a warning or a known food word always stays. */
 export function tidy(text: string): string {
@@ -350,11 +417,22 @@ function walk(s: string, within?: string): Item[] {
 /** One line for each printed ingredient, and the printed warnings. Empty when the print cannot be split without guessing. */
 /** "Ingredients", also when the edge of the photo cut its first letters off. */
 export const HEAD = /(?:\bingredients?|\b[a-z]{0,6}d[il1]ents)\b\s*[:-]?\s*/i
+/** A photo often misreads one bracket: "(500()" or "(Atta, Rice}". A bracket without its partner is taken out, so the rest can still be split.
+ *  More than three of them, and the list is too broken to split without guessing. */
+function mendBrackets(s: string): string {
+  const t = [...s.replace(/\{/g, '(').replace(/\}/g, ')')], open: number[] = [], lone: number[] = []
+  t.forEach((c, i) => { if ('(['.includes(c)) open.push(i); else if (')]'.includes(c) && open.pop() === undefined) lone.push(i) })
+  const out = [...open, ...lone]; if (out.length > 3) return s
+  for (const i of out) t[i] = ' '
+  return t.join('')
+}
 export function flatLabel(text: string): { items: Item[]; warnings: string[] } {
   const t = text.replace(/\s+/g, ' ').trim(), low = clean(t), head = t.match(HEAD)
   let items: Item[] = []
   if (head) {
-    const rest = t.slice(head.index! + head[0].length), end = [...rest.matchAll(/\.(?=\s|$)|\b(?:may (?:also )?contain|contains|allergen|nutrition|net (?:wt|weight|qty)|use by|best before|mfd)\b/gi)].find((m) => !levels(rest.slice(0, m.index!)))
+    const from = t.slice(head.index! + head[0].length)
+    // where the list surely ends, whatever happened to its brackets
+    const stop = from.search(/\b(?:allergen|may (?:also )?contain|contains (?:wheat|milk|soy|nut|gluten|added|permitted|onion|class)|nutrition(?:al)? info|numbers in brackets)/i), rest = mendBrackets(stop > 0 ? from.slice(0, stop) : from), end = [...rest.matchAll(/\.(?=\s|$)|\b(?:may (?:also )?contain|contains|allergen|nutrition|net (?:wt|weight|qty)|use by|best before|mfd)\b/gi)].find((m) => !levels(rest.slice(0, m.index!)))
     const list = rest.slice(0, end?.index ?? rest.length)
     if (!levels(list)) items = walk(list)
   }

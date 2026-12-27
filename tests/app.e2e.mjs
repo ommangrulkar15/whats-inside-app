@@ -141,6 +141,13 @@ test('a photo can say which side it shows, before and after it is added', async 
   // the tile said Front, but this photo is the back: the one already there moves over
   const f = x.p.waitForEvent('filechooser'); await side('Front').getByRole('button', { name: /^Front/ }).click(); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/b-noodles.webp')); await x.p.locator('.which').getByRole('button', { name: 'Back' }).click(); await x.p.getByRole('button', { name: 'Use this photo' }).click(); await x.p.locator('.sides3').waitFor(); await has('Front', 'Back'); assert.equal(await side('Front').locator('img').getAttribute('src'), src); await x.close()
 })
+test('a bottle has more than two sides: all are read as one label', async () => {
+  const x = await phone(); await kitchen(x, one()); await x.tab('Scan'); await snap(x, await picture(x, 'img/b-noodles.webp'))
+  for (const n of ['img/b-salted.webp', 'img/f-chips.webp']) { const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('button', { name: /^Another side/ }).click(); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, n)); await x.p.locator('.cropv').getByText('Another side of the pack').waitFor(); await x.p.getByRole('button', { name: 'Use this photo' }).click(); await x.p.getByRole('dialog').waitFor({ state: 'detached' }) }
+  await x.p.getByRole('button', { name: 'Read these 3 photos' }).click(); await x.p.getByRole('button', { name: /Show me the answer/ }).click({ timeout: 90000 }); await x.p.locator('.answer').waitFor()
+  // words of both labels, the mark from the third side, and a side with only a picture does not make it unreadable
+  const p = (await saved(x)).packs.find((q) => q.name !== 'Milk bar'); assert.match(p.text, /noodle/i); assert.match(p.text, /potato/i); assert.equal(p.mark, 'veg'); assert.equal(p.partly, false); await x.close()
+})
 test('the mark on the front is seen by itself, and the barcode is a second pair of eyes', async () => {
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Peanuts'], eats: 'veg' }])); let n = 0
   await x.p.route('https://world.openfoodfacts.org/**', (r) => (n++ ? r.fulfill({ json: { product: { product_name: 'Butter biscuits', ingredients_text: 'Flour, sugar, butter, peanuts', nutriments: {}, last_modified_t: 1700000000 } } }) : r.fulfill({ status: 404, body: '' })))

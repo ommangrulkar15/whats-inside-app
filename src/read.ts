@@ -2,7 +2,7 @@
 import type { Close } from './data.ts'
 import { middle, trouble, type Why } from './clear.ts'
 import type { Reader, Seen, Word } from './reader.ts'
-import { ALLERGENS, CHOICES, addsUp, check, readNutrition, withTable, type Nutrition } from './engine.ts'
+import { ALLERGENS, CHOICES, addsUp, around, check, readNutrition, withTable, type Nutrition } from './engine.ts'
 import { details } from './details.ts'
 import { findMark } from './mark.ts'
 
@@ -123,7 +123,7 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
   // we do not know how many looks a photo needs, so each one fills half of what is left
   const step = (n: number) => { last = Date.now(); onStep(1 - 0.5 ** (pass + n)) }, making = reader(() => { last = Date.now() })
   const work = async (): Promise<Reading> => {
-    const w = await making, out: string[] = []; let sure = 100, words: Spot[] = [], page = '', zoom: Reading['zoom'] = {}, name = '', dim: Box[] = [], lost = 0, why: Why | null = null
+    const w = await making, out: string[] = [], sides: string[] = []; let sure = 100, words: Spot[] = [], page = '', zoom: Reading['zoom'] = {}, name = '', dim: Box[] = [], lost = 0, why: Why | null = null
     const look = async (f: Blob | string, max: number, turn: number, part?: Box, faint = false) => {
       const c = await toCanvas(f, max, turn, part); if (faint) lift(c); if (see) see({ page: small(c) })
       const data = await w.recognize(c, step, see), all = data.words
@@ -164,13 +164,14 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
       if (list && list.w * list.h < 0.7) text = merge((await look(f, 2400, best.turn, { x: part.x + list.x * part.w, y: part.y + list.y * part.h, w: list.w * part.w, h: list.h * part.h })).text, text)
       const found = starred(best.all)
       // the date and the price are often in a box of their own, faint and small. Look there again, closer
-      const has = details(text), missing = !has.useBy || !has.mrp
+      const has = details([...sides, text].join('\n')), missing = !has.useBy || !has.mrp
       // the last try is wider: on some packs the price stands far to the right of its name
       if (missing) for (const [faint, box] of [[false, dateBox(at01)], [true, dateBox(at01)], [false, dateBox(at01, true)]] as const) { if (!box) break; const near = await look(f, 1500, best.turn, { x: part.x + box.x * part.w, y: part.y + box.y * part.h, w: box.w * part.w, h: box.h * part.h }, faint); const more = details(near.text); if ((!has.useBy && more.useBy) || (!has.mrp && more.mrp)) { text += `\n${near.text}`; break } }
       // the numbers check each other. If they do not add up, or one is missing, the table alone is read again, larger
-      const nut = readNutrition(text), table = nut.kcal !== undefined && !addsUp(nut) ? tableBox(at01) : null
+      const nut = readNutrition(text), table = !addsUp(readNutrition(sides.join('\n'))) && nut.kcal !== undefined && !addsUp(nut) ? tableBox(at01) : null
       if (table && table.w * table.h < 0.8) text = withTable(text, (await look(f, 1800, best.turn, { x: part.x + table.x * part.w, y: part.y + table.y * part.h, w: table.w * part.w, h: table.h * part.h })).text)
-      out.push(text); sure = Math.min(sure, best.sure); lost += best.lost
+      // another side of a bottle may hold only a picture. That is not print we failed to read
+      sides.push(text); if (sides.length < 2 || best.all.length > 8) sure = Math.min(sure, best.sure); lost += best.lost
       if (!page) { 
         page = best.c.toDataURL('image/webp', 0.85); words = at01; name = nameOf(best.all); dim = unread(best.c, best.all)
         // measured on the photo as it was taken, not on our enlarged copy
@@ -180,7 +181,7 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
         if (n) zoom.note = close(best.c, n.x0 + (n.y1 - n.y0) * 4, (n.y0 + n.y1) / 2, Math.max(80, (n.y1 - n.y0) * 10))
       }
     }
-    return { text: out.join('\n'), sure, words, page, zoom, name, dim, lost, why }
+    return { text: [around(sides), ...out].join('\n'), sure, words, page, zoom, name, dim, lost, why }
   }
   try { return await Promise.race([work(), ended]) } catch (e) { if (busy < 2) shut(); if (!stop.aborted) try { localStorage.setItem(LIGHT, '1') } catch { /* stays as it was */ } throw e } finally { clearInterval(tick); if (!--busy) { mark(false); clearTimeout(sleep); sleep = setTimeout(shut, 4000) } }
 }

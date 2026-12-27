@@ -50,3 +50,10 @@ test('a guess is left out of the text, but the app still learns where it was', (
 test('a line of print we could not read is named, a scrap is not', () => {
   const l = toLook([at('Ingredients: wheat, sugar', 0, 0), at('May contxin peanuts', 0, 30, { sure: 0.4 }), at('lil', 0, 60, { sure: 0.2 })]); assert.deepEqual(l.lost, ['May contxin peanuts'])
 })
+test('a line that bends round a bottle is found, and cut out straight', () => {
+  const W = 400, H = 120, map = new Float32Array(W * H), mid = (x: number) => 40 + ((x - 200) / 180) ** 2 * -26 + 30, px = { data: new Uint8ClampedArray(W * H * 4).fill(255), width: W, height: H }
+  for (let x = 20; x < 380; x++) for (let y = Math.round(mid(x)) - 4; y <= Math.round(mid(x)) + 4; y++) { map[y * W + x] = 0.9; px.data.fill(0, (y * W + x) * 4, (y * W + x) * 4 + 3) }
+  const l = boxes(map, W, H); assert.equal(l.length, 1); assert.ok(l[0].bend && l[0].h < 30, `one thin line, not a tall box: ${l[0].h}`)
+  // straight again: ink along the whole middle row, none along the top
+  const c = cut(px, l[0], 200, 24), row = (j: number) => Array.from({ length: 170 }, (_, i) => c[j * 200 + i + 15]).filter((v) => v < 0).length; assert.ok(row(12) > 165, `middle ${row(12)}`); assert.ok(row(1) < 5, `top ${row(1)}`)
+})

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addsUp, withTable, check, checkAll, unclear, readDate, readNutrition, readAdditives, daysLeft, saltShare, firstIngredient, tidy, search, flatLabel, dietCheck, clash, foundWords, byDay, dayName, logFrom, stamp, trim, type Did } from './engine.ts'
+import { around, addsUp, withTable, check, checkAll, unclear, readDate, readNutrition, readAdditives, daysLeft, saltShare, firstIngredient, tidy, search, flatLabel, dietCheck, clash, foundWords, byDay, dayName, logFrom, stamp, trim, type Did } from './engine.ts'
 
 const salted = 'Ingredients: Potatoes (62%), Edible Vegetable Oil (Palmolein), Iodised Salt, Antioxidant (INS 319). May contain traces of nuts.'
 const masala = 'Potatoes, Seasoning [Wheat Flour, Sugar]. Contains wheat. May contain traces of peanuts.'
@@ -155,7 +155,8 @@ test('the clear label is flat and drops nothing', () => {
   const m = flatLabel('Ingredients: Potatoes, Seasoning (12%) [Spices (Chilli, Onion), Wheat Flour, Flavour Enhancers (INS 627, INS 631)]. Contains wheat. May contain traces of peanuts.')
   assert.deepEqual(m.items.map((x) => x.name), ['Potatoes', 'Seasoning', 'Spices', 'Chilli', 'Onion', 'Wheat Flour', 'Flavour Enhancers'])
   assert.deepEqual(m.warnings, ['Contains wheat', 'May contain traces of peanuts'])
-  assert.deepEqual(flatLabel('Ingredients: Salt, Oil (Palm, Sugar. Contains milk.').items, []) // a lost bracket: do not guess
+  assert.deepEqual(flatLabel('Ingredients: Salt, Oil (Palm, Sugar. Contains milk.').items.map((x) => x.name), ['Salt', 'Oil Palm', 'Sugar']) // one lost bracket: every name is still a printed one
+  assert.deepEqual(flatLabel('Ingredients: Salt (a (b (c (d, Sugar. Contains milk.').items, []) // too broken: do not guess
   assert.deepEqual(flatLabel('Salt. Made in a facility that also handles milk.').warnings, ['Made in a facility that also handles milk'])
   assert.deepEqual(flatLabel('Facility that also handles milk').warnings, ['Facility that also handles milk'])
   assert.deepEqual(flatLabel('hello'), { items: [], warnings: [] })
@@ -253,3 +254,44 @@ test('the numbers check each other, and a second look only counts when it helps'
   assert.equal(readNutrition('TotalFat(g) 14.5 0.4 1%').fat, 14.5)
 })
 test('tidying keeps a price that stands under its name', () => { assert.match(tidy('Batch no.\nM.R.P.\n:100.00\n(Incl.of all Taxes)'), /M\.R\.P\. :100\.00/) })
+test('photos around a bottle: a cut-off line does not change what the whole line says', () => {
+  const whole = 'Ingredients: Almonds (35%), Raisins, Salt.\nContains almonds. May contain traces of peanuts, sesame and milk.', cut = 'ces of peanuts, sesame and milk.\nEnergy 570 kcal'
+  const kind = (t: string, a: string) => checkAll(t, [a])[0]?.kind
+  assert.equal(kind(`${whole}\n${cut}`, 'Milk'), 'contains'); assert.equal(kind(around([cut, whole]), 'Milk'), 'may'); assert.equal(kind(around([whole, cut]), 'Milk'), 'may'); assert.match(around([whole, cut]), /570 kcal/)
+  assert.equal(kind(around([whole, 'ain trasces of peanuts, sesame and milk.']), 'Milk'), 'may', 'also with misread letters')
+  assert.equal(kind(around([whole, 'ame and milk.']), 'Milk'), 'may', 'a very short piece')
+  // nothing new is ever dropped
+  assert.equal(kind(around([whole, 'CONTAINS\nsesame and milk.']), 'Milk'), 'contains')
+  assert.equal(kind(around([whole, 'Milk solids, raisins, sugar and salt']), 'Milk'), 'contains')
+  assert.equal(kind(around([whole, 'Allergens\nContains milk.']), 'Milk'), 'contains'); assert.equal(kind(around([whole, 'ces of peanuts, sesame and milk, soy']), 'Soy'), 'contains'); assert.equal(around(['Net 500 g']), 'Net 500 g'); assert.equal(around([]), '')
+})
+test('a table without units counts only when its numbers add up', () => {
+  const t = 'NUTRITION FACTS\nPer serving size 100gm\nEnergy (Kcal) 340 1.7\nProtein 2.1\nCarbohydrate 82.4\nTotal Sugars 56.9\nAdded Sugars 0\nDietary Fibre 4.38\nTotal Fat 0.5\nSaturated Fat 0'
+  assert.deepEqual(readNutrition(t), { kcal: 340, protein: 2.1, carbs: 82.4, sugar: 56.9, added: 0, fibre: 4.38, fat: 0.5, satfat: 0 }); assert.deepEqual(readNutrition(t.replace('0.5', '14')), { kcal: 340 })
+})
+test('sulphites are found by name and by number, and sulphate is something else', () => {
+  const k = (t: string) => check(t, 'Sulphites')?.kind
+  assert.equal(k('People with grape allergy or sulfite sensitivity should avoid consumption.'), 'contains'); assert.equal(k('Preservative (INS 223)'), 'contains'); assert.equal(k('Dried apricots, Preservatives (202, 220)'), 'contains'); assert.equal(k('May contain traces of sulphites'), 'may')
+  assert.equal(k('Firming agent (Calcium sulphate INS 516), Ferrous sulfate'), undefined); assert.equal(k('Energy 223 kcal'), undefined)
+  assert.equal(check('Keep the jar closed to maintain the crunch and freshness of nuts.', 'Tree nuts'), null); assert.equal(check('Keep the freshness of nuts.', 'Peanuts'), null); assert.equal(check('Freshness of nuts. Contains nuts', 'Tree nuts')?.kind, 'contains')
+})
+test('one misread bracket does not lose the whole list, and a number stays with its own name', () => {
+  const l = (t: string) => flatLabel(t).items.map((x) => x.name)
+  assert.deepEqual(l('INGREDIENTS: Multigrain Flour Mix (64.8%) (Wheat Flour (Atta) (55.8%), Rice Flour (3%)}, Sugar, Cocoa Solids (5.3%), Colours (INS 150a, INS 150d).\nALLERGEN DECLARATION: CONTAINS WHEAT').slice(-3), ['Sugar', 'Cocoa Solids', 'Colours']); assert.ok(l('Ingredients: Sugar, Raising agent (500(), Yeast, Salt. Contains Wheat').includes('Yeast'))
+  assert.deepEqual(readNutrition('377 kcal 5%\nEnergy 11g\nProtein\nCarbohydrate 79g'), { carbs: 79 }); assert.equal(readNutrition('Energy (kcal) 64, 0.2%; Protein (g) 6.8; Carbohydrate (g) 9.3;').protein, 6.8)
+})
+test('numbers are always for 100 g, however the pack prints them', () => {
+  const jam = readNutrition('Serving size 15 g\nPer serve\nEnergy (kcal) 45.74 2.29% 304.92\nProtein (g) 0.08 0.50\nCarbohydrate (g) 11.43 76.23\nSugar (g) 10.37 69.13\nAdded Sugar (g) 10.00 20.00% 66.66\nSodium (mg) 24.77 1.24% 165.12')
+  assert.equal(jam.kcal, 304.92); assert.equal(jam.sugar, 69.13); assert.equal(jam.sodium, 165.12)
+  const chaat = readNutrition('NUTRITIONAL INFORMATION\nPer serve (5g)\nEnergy 16.90kcal 0.84%\nProtein 0.25g\nTotal Fat 0.17g\nCarbohydrate 3.59g'); assert.equal(chaat.kcal, 338); assert.equal(chaat.carbs, 71.8)
+  // 100 first stays first, also for a drink whose serving is more than 100
+  assert.equal(readNutrition('SERVING SIZE: 125ml\n100ml 125ml %RDA\nENERGY (kcal) 51.8 64.75 3.2%\nCARBOHYDRATE (g) 12.95 16.19\nTOTAL SUGARS (g) 12.9 16.13').kcal, 51.8)
+  assert.equal(readNutrition('Per 100 g Per Serve (70 g)\nEnergy (kcal) 384 269\nCarbohydrate (g) 59.6 41.7\nTotal fat (g) 12.5 8.8\nProtein (g) 8.2 5.7').kcal, 384)
+})
+test('numbers that slipped one row go back only when they make the printed calories', () => {
+  const t = 'NUTRITIONAL INFORMATION\n514 Kcal 8%\nENERGY 7.0 g\nPROTEIN 63.3 g\nCARBOHYDRATES 2.0 g\nTOTAL SUGARS 2.0 g 1%\nADDED SUGARS 4.0g\nTOTAL DIETARY FIBER 25.0 g 11 %\nTOTAL FAT 12.0 g 16 %\nSATURATED FAT 0.1 g\nCHOLESTEROL 1 mg\nSODIUM 868 mg 13 %', n = readNutrition(t)
+  assert.deepEqual([n.kcal, n.protein, n.carbs, n.fat, n.satfat, n.fibre], [514, 7, 63.3, 25, 12, 4]); assert.notEqual(readNutrition(t.replace('25.0', '5.0')).protein, 7)
+})
+test('numbers in a running sentence', () => {
+  const n = readNutrition('PER 100 g PRODUCT, PER SERVE, RDA/SERVE: ENERGY (kcaI)-285,57,3%;PROTEIN(g)-0.3,0.1; CARBOHYDRATE (g)- 70.5, 14.1, [TOTAL SUGARS (g)- 68.1, 13.6; TOTAL FAT (g)- 0.1, TRACE'); assert.deepEqual([n.kcal, n.protein, n.carbs, n.sugar, n.fat], [285, 0.3, 70.5, 68.1, 0.1]); assert.equal(readNutrition('Energy 100 kcal, Protein 3,4 g').protein, 3.4)
+})
