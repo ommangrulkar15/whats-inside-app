@@ -24,7 +24,8 @@ async function toCanvas(src: Blob | string, max: number, turn = 0, part: Box = {
   drop(img)
   return c
 }
-export const thumb = async (src: Blob | string) => (await toCanvas(src, 640)).toDataURL('image/webp', 0.74)
+/** `max` 768 for a front, the size the picture check was measured with. */
+export const thumb = async (src: Blob | string, max = 640) => (await toCanvas(src, max)).toDataURL('image/webp', 0.74)
 
 /** Where a word is on the page we show, in parts of its width and height. */
 export type Spot = Box & { text: string }

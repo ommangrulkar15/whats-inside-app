@@ -1,44 +1,50 @@
 // The front shows a food. Is it in the ingredients, only a flavour, or not found? The photo is sent only after a clear yes.
 import { listOf } from './claims.ts'
 import { HEAD, check } from './engine.ts'
+import { kindOf, type Pack } from './data.ts'
 import type { Claim } from './promises.ts'
 
-/** The address of our Cloudflare helper, such as https://name.workers.dev, no / at the end. Empty: the app never asks and never sends. */
-export const HELPER = ''
-export const hasPicture = () => !!HELPER
+/** Our Cloudflare helper. vite.config.ts allows the page to talk to this address. */
+export const HELPER = 'https://whats-inside-ai.whats-inside-ai.workers.dev'
+/** A pack, and what the picture check needs to know. `frontPic`: `img` is a photo of the front, because it can also be the back. `foods`: what the AI saw. */
+export type PicPack = Pack & { frontPic?: true; foods?: string[] }
+export type Seen = { foods: string[]; kind: string }
+/** The kinds the helper knows. Anything else is "Other". */
+const KINDS = ['Chips', 'Namkeen', 'Noodles', 'Biscuits', 'Bread', 'Breakfast', 'Chocolate', 'Sweets', 'Nuts', 'Drinks', 'Milk', 'Spreads', 'Masala', 'Sauces', 'Staples', 'Baby']
+/** The only photo that may be sent, or undefined: then there is no button. `ai` false is the switch in Settings. */
+export const toSend = (p: PicPack, ai?: boolean) => ai !== false && p.text.search(HEAD) >= 0 && (p.frontPic || p.img?.startsWith('img/f-')) ? p.img : undefined
+/** The pack with the answer on it. The kind only fills a gap: a kind someone chose, or one the name gives, stays. */
+export const withSeen = (p: PicPack, { foods, kind }: Seen): PicPack => ({ ...p, foods, ...(!p.food && kindOf(p) === 'Other' && kind !== 'Other' && { food: kind }) })
 const WAIT = 12_000, SIDE = 768
 
 /** The answer comes from outside, so only short plain names get through. */
 const tidy = (foods: unknown): string[] => [...new Set((Array.isArray(foods) ? foods : []).filter((f) => typeof f === 'string').map((f: string) => f.toLowerCase().trim()))].filter((f) => f.length <= 24 && /^[a-z]+(?: [a-z]+)*$/.test(f)).slice(0, 6)
 
 /** Drawn again on a canvas, so the place and time a camera saves in a photo are gone. At this size a JPEG stays far under 600 KB. */
-async function small(photo: Blob): Promise<Blob> {
-  const url = URL.createObjectURL(photo), i = new Image()
-  try {
-    await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = url })
-    const k = Math.min(1, SIDE / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas')
-    c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height)
-    return await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/jpeg', 0.85))
-  } finally { URL.revokeObjectURL(url) }
+async function small(photo: string): Promise<Blob> {
+  const i = new Image()
+  await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = photo })
+  const k = Math.min(1, SIDE / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height)
+  return new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/jpeg', 0.85))
 }
 
 /** Sends one small JPEG. Every failure is one of three words: 'used up', 'busy' or 'offline'. */
-export async function send(helper: string, jpeg: Blob, signal?: AbortSignal): Promise<string[]> {
+export async function send(helper: string, jpeg: Blob, signal?: AbortSignal): Promise<Seen> {
   const stop = new AbortController(), end = () => stop.abort(); let why = 'offline'
   const timer = setTimeout(() => { why = 'busy'; end() }, WAIT)
   signal?.addEventListener('abort', end); if (signal?.aborted) end()
   try {
     const r = await fetch(`${helper}/look`, { method: 'POST', body: jpeg, headers: { 'content-type': 'image/jpeg' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: stop.signal })
-    const a = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null }) as { foods?: unknown; error?: unknown } | null
-    if (r.ok && Array.isArray(a?.foods)) return tidy(a.foods)
+    const a = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null }) as { foods?: unknown; kind?: unknown; error?: unknown } | null
+    if (r.ok && Array.isArray(a?.foods)) return { foods: tidy(a.foods), kind: KINDS.find((k) => k === a.kind) ?? 'Other' }
     why = a?.error === 'used up' ? 'used up' : 'busy'
   } catch { /* why already says it */
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', end) }
   throw new Error(why)
 }
 /** Which foods does the picture on the front show? Call this only after the person said yes. */
-export async function askPicture(front: Blob, signal?: AbortSignal): Promise<string[]> {
-  if (!HELPER) throw new Error('offline')
+export async function askPicture(front: string, signal?: AbortSignal): Promise<Seen> {
   return send(HELPER, await small(front).catch(() => { throw new Error('busy') }), signal)
 }
 

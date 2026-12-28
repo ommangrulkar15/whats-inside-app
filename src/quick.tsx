@@ -5,9 +5,9 @@ import type { Claim } from './promises.ts'
 import { ARRIVE, Btn, buzz } from './ui.tsx'
 import './quick.css'
 
-type Picture = 'off' | 'ask' | 'busy' | 'done' | 'failed'
+export type Picture = 'off' | 'ask' | 'busy' | 'done' | 'failed' | 'offline' | 'used up'
 const SEEN = 'Seen by AI, please check'
-const BUTTON = { ask: 'Check the picture too', busy: 'Please wait', failed: 'Try the picture again' }
+const BUTTON = { ask: 'Check the picture too', busy: 'Please wait', failed: 'Try the picture again', offline: 'Try the picture again' }
 
 const long = (s: string) => s.length > 60 || undefined
 
@@ -31,7 +31,7 @@ export function Quick({ rows, picture, onPicture }: { rows: Claim[]; picture: Pi
   const rank = (c: Claim) => (c.look ? 0 : 2) + (c.about === 'picture' ? 0 : 1), sorted = [...rows].sort((a, b) => rank(a) - rank(b)), seen = sorted.findIndex((c) => c.about === 'picture')
   // someone who asked for the picture always sees at least its first row
   const few = Math.max(3, seen + 1), shown = all ? sorted : sorted.slice(0, few)
-  const says = { off: '', ask: 'Sends only this front photo to an AI. It is not kept. AI can be wrong.', busy: 'The AI is looking at the front photo.', failed: 'The picture check is not available now. Everything else works.', done: seen < 0 ? 'The picture is checked. We found nothing to put beside the back.' : `The picture is checked. Look for “${SEEN}”.` }[picture]
+  const says = { off: '', ask: 'Sends only this front photo to an AI. AI can be wrong.', busy: 'The AI is looking at the front photo.', failed: 'The AI is busy. Try again in a minute. Everything else works.', offline: 'No internet just now. Everything else works.', 'used up': 'No more AI checks today. Try again tomorrow. Everything else works.', done: seen < 0 ? 'The picture is checked. We found nothing to put beside the back.' : `The picture is checked. Look for “${SEEN}”.` }[picture]
   return <section className="qk">
     <h2 ref={head} tabIndex={-1}>{rows.length ? 'Front and back' : 'The picture on the front'}</h2>
     {rows.length > 0 && <ul>{shown.map((c, i) => <Row key={c.about + c.front + c.back} c={c} i={i < few ? i : i - few} />)}</ul>}
@@ -39,7 +39,7 @@ export function Quick({ rows, picture, onPicture }: { rows: Claim[]; picture: Pi
     {picture !== 'off' && <div className="qk-pic">
       {picture === 'busy' && <i className="qk-wait" aria-hidden><i /></i>}
       {/* one button for three states, so it keeps the focus while the words change */}
-      {picture !== 'done' && <Btn kind="edge" aria-disabled={picture === 'busy'} onClick={() => { if (picture === 'busy') return; buzz(); tapped.current = true; onPicture() }}><ScanSearch /> {!rows.length && picture === 'ask' ? 'Check the picture' : BUTTON[picture]}</Btn>}
+      {picture !== 'done' && picture !== 'used up' && <Btn kind="edge" aria-disabled={picture === 'busy'} onClick={() => { if (picture === 'busy') return; buzz(); tapped.current = true; onPicture() }}><ScanSearch /> {!rows.length && picture === 'ask' ? 'Check the picture' : BUTTON[picture]}</Btn>}
       <p role="status">{says}</p>
     </div>}
     <p className="qk-end">This is not an allergy check.</p>

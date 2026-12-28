@@ -14,7 +14,7 @@ const phone: Plugin = {
   name: 'phone', apply: 'build', enforce: 'post',
   transformIndexHtml: { order: 'post', handler: (html) => {
     const own = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${sha(m[1]).digest('base64')}'`).join(' ')
-    const rule = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' ${own}; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self' blob:; media-src blob:; connect-src 'self' https://world.openfoodfacts.org https://search.openfoodfacts.org; img-src 'self' data: blob: https://images.openfoodfacts.org; base-uri 'none'; form-action 'none'`
+    const rule = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' ${own}; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self' blob:; media-src blob:; connect-src 'self' https://world.openfoodfacts.org https://search.openfoodfacts.org https://whats-inside-ai.whats-inside-ai.workers.dev; img-src 'self' data: blob: https://images.openfoodfacts.org; base-uri 'none'; form-action 'none'`
     return html.replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n  <meta http-equiv="Content-Security-Policy" content="${rule}" />`)
   } },
   generateBundle(_, bundle) {

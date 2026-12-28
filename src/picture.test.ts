@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { HELPER, askPicture, hasPicture, pictured, send } from './picture.ts'
+import { readFileSync } from 'node:fs'
+import { HELPER, pictured, send, toSend, withSeen, type PicPack } from './picture.ts'
 import { samples } from './sample.ts'
 
 const row = (food: string, list: string) => { const [c] = pictured([food], `Ingredients: ${list}`); return c && [c.back, c.look] }
@@ -54,13 +55,27 @@ test('a long list without commas stays quick and short', () => {
   assert.ok(c.back.length < 60); assert.ok(Date.now() - t < 500)
 })
 
+const pack = (more: Partial<PicPack> = {}): PicPack => ({ id: 'a', name: 'Quick bite', text: 'Ingredients: Sugar, Salt.', nut: {}, source: 'photo', added: '2026-12-28', img: 'data:front', frontPic: true, ...more })
+test('only a photo we know is the front may be sent, and never when the AI is off', () => {
+  assert.equal(toSend(pack()), 'data:front'); assert.equal(toSend(pack(), true), 'data:front'); assert.equal(toSend(pack(), false), undefined)
+  assert.equal(toSend(pack({ frontPic: undefined })), undefined, 'this may be the back'); assert.equal(toSend(pack({ img: undefined })), undefined)
+  assert.equal(toSend(pack({ frontPic: undefined, img: 'img/f-chips.webp' })), 'img/f-chips.webp', 'our own drawn fronts')
+  assert.equal(toSend(pack({ text: 'Net weight 70 g' })), undefined, 'no ingredients to compare with')
+})
+test('the kind only fills a gap', () => {
+  const food = (more: Partial<PicPack>, kind = 'Namkeen') => withSeen(pack(more), { foods: ['peanut'], kind }).food
+  assert.equal(food({}), 'Namkeen'); assert.equal(food({}, 'Other'), undefined)
+  assert.equal(food({ food: 'Other' }), 'Other', 'someone chose it'); assert.equal(food({ food: 'Chips' }), 'Chips'); assert.equal(food({ name: 'Butter biscuits' }), undefined, 'the name already says it')
+})
+test('the page may talk to the helper', () => assert.ok(readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8').includes(` ${HELPER}; img-src`)))
+
 const reply = (status: number, body: string) => async () => new Response(body, { status })
 test('sending, and every way it can fail', async (t) => {
-  const net = t.mock.method(globalThis, 'fetch', reply(200, '{"foods":["Mango","<b>","mango"]}')), jpeg = new Blob(['x']), go = (s?: AbortSignal) => send('https://x.test', jpeg, s), says = (m: string) => ({ name: 'Error', message: m })
-  if (!HELPER) { assert.equal(hasPicture(), false); await assert.rejects(askPicture(jpeg), says('offline')); assert.equal(net.mock.callCount(), 0) }
-  assert.deepEqual(await go(), ['mango'])
+  const net = t.mock.method(globalThis, 'fetch', reply(200, '{"foods":["Mango","<b>","mango"],"kind":"Drinks"}')), jpeg = new Blob(['x']), go = (s?: AbortSignal) => send('https://x.test', jpeg, s), says = (m: string) => ({ name: 'Error', message: m })
+  assert.deepEqual(await go(), { foods: ['mango'], kind: 'Drinks' })
   const [url, o] = net.mock.calls[0].arguments as unknown as [string, RequestInit]
   assert.equal(url, 'https://x.test/look'); assert.equal(o.body, jpeg); assert.equal(o.credentials, 'omit'); assert.deepEqual(o.headers, { 'content-type': 'image/jpeg' })
+  for (const kind of ['', ',"kind":"Safe"', ',"kind":7']) { net.mock.mockImplementation(reply(200, `{"foods":["mango"]${kind}}`)); assert.deepEqual(await go(), { foods: ['mango'], kind: 'Other' }, 'a missing or odd kind keeps the foods') }
   for (const [status, body, m] of [[503, '{"error":"used up"}', 'used up'], [503, '{"error":"busy"}', 'busy'], [429, '{"error":"busy"}', 'busy'], [413, '{"error":"too big"}', 'busy'], [502, '<html>', 'busy'], [200, '{"foods":"x"}', 'busy']] as const) { net.mock.mockImplementation(reply(status, body)); await assert.rejects(go(), says(m), body) }
   net.mock.mockImplementation(async () => { throw new TypeError('Failed to fetch') }); await assert.rejects(go(), says('offline'))
   // the real fetch stops when it is told to

@@ -1,4 +1,4 @@
-// Reads print on this device. The models and their engine come from the app itself, and photos never leave the phone.
+// Reads print on this device. The models and their engine come from the app itself, and nothing here sends a photo anywhere.
 import type { Begin, Job, News } from './reader.worker.ts'
 import type { Look, Seen } from './reader-core.ts'
 export type { Look, Seen, Word } from './reader-core.ts'

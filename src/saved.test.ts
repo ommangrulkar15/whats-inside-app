@@ -18,3 +18,6 @@ test('a file that is not ours, or half of one, is refused', () => {
   assert.ok(check(JSON.parse(JSON.stringify(ok)))); assert.ok(check({ ...ok, log: undefined })); assert.equal(check({ ...ok, log: undefined })!.log.length > 0, true)
   for (const x of [null, [], 'x', {}, { ...ok, people: undefined }, { ...ok, people: [{ id: 'a', name: 'A', avoids: [1] }] }, { ...ok, packs: [{ ...k.packs[0], nut: { sugar: '3' } }] }, { ...ok, packs: [{ ...k.packs[0], text: undefined }] }, { ...ok, log: [{ id: 'l', at: '2026-01-01', name: 'x', did: 'hacked' }] }]) bad(x)
 })
+test('the answer about the AI is kept, and anything odd means ask again', () => {
+  for (const [ai, is] of [[true, true], [false, false], [undefined, undefined], ['yes', undefined], [1, undefined]]) assert.equal(opened({ ...split(k), rest: { ...split(k).rest, ai } })!.ai, is)
+})

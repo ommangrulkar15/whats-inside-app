@@ -125,7 +125,7 @@ test('front and back go in together, one is cropped, and the pack tells its whol
   await x.p.getByRole('button', { name: /^Front/ }).click(); const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/f-noodles.webp')); await x.p.getByRole('button', { name: 'Use this photo' }).click()
   await x.p.getByRole('button', { name: 'Read these 2 photos' }).click(); const name = x.p.getByLabel('Name of this pack'); await name.waitFor({ timeout: 60000 }); assert.match(await name.inputValue(), /twirlo/i); await name.fill('Test noodles')
   await x.p.getByRole('button', { name: /Show me the answer/ }).click(); const card = x.p.locator('.aboutp'); assert.match(await card.innerText(), /Use by\s+6 Jun 2027/); assert.match(await card.innerText(), /Packed on\s+6 Sept? 2026/); assert.match(await card.innerText(), /₹15/)
-  await card.getByRole('button', { name: 'Edit' }).click(); await x.p.getByLabel('What you paid, ₹').fill('12'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await card.getByText('₹3 less').waitFor(); assert.equal((await saved(x)).packs[0].paid, 12); await x.close()
+  await card.getByRole('button', { name: 'Edit' }).click(); await x.p.getByLabel('What you paid, ₹').fill('12'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await card.getByText('₹3 less').waitFor(); const kept = (await saved(x)).packs[0]; assert.equal(kept.paid, 12); assert.equal(kept.frontPic, true, 'the picture check knows this is the front'); await x.close()
 })
 test('a barcode the list does not have: the photo is saved with it, and it is known next time', async () => {
   const x = await phone(); await x.p.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, body: '' })); const ask = async () => { await x.p.getByRole('button', { name: /Use the barcode/ }).click(); await x.p.getByLabel('Number under the barcode').fill('8901234567890'); await x.p.getByRole('button', { name: 'Look it up' }).click() }
@@ -211,11 +211,46 @@ test('a barcode is read on phones that cannot do it themselves', async () => {
   await x.p.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer }); await x.p.getByText('not on the free list yet').waitFor({ timeout: 15000 })
   assert.equal(await x.p.getByRole('dialog').getByLabel('Number under the barcode').inputValue(), '8901234567890'); assert.deepEqual(x.errors.splice(0), ['left the phone: world.openfoodfacts.org']); await x.close()
 })
+const HELPER = 'https://whats-inside-ai.whats-inside-ai.workers.dev/look'
+/** A pretend helper. Every photo that leaves is written down. */
+const helper = async (x, answer) => { const sent = []; await x.p.route(HELPER.replace('look', '**'), async (r) => { sent.push(r.request()); await answer(r, sent.length) }); return sent }
+const ours = (x) => assert.ok(x.errors.splice(0).every((e) => e === 'left the phone: whats-inside-ai.whats-inside-ai.workers.dev'))
+const check = (x) => x.p.locator('.qk').getByRole('button', { name: /^Check the picture/ })
+test('the front photo leaves only after a yes, and only that photo', async () => {
+  const x = await phone(); await kitchen(x); let go; const sent = await helper(x, async (r) => { await new Promise((ok) => { go = ok }); await r.fulfill({ json: { foods: ['almond', 'milk'], kind: 'Drinks' } }) })
+  const sentAll = async (n) => { while (sent.length < n) await x.p.waitForTimeout(50) }
+  await open(x, 'Badam milk mix'); await check(x).click(); const box = x.p.getByRole('dialog'); await box.getByText('Only this photo of the front').waitFor(); await box.getByRole('button', { name: 'Not now' }).click(); await x.p.getByText('Nothing was sent').waitFor(); await box.waitFor({ state: 'detached' })
+  await x.p.reload(); await open(x, 'Badam milk mix'); await check(x).click(); await box.getByRole('button', { name: 'Close' }).click(); await box.waitFor({ state: 'detached' }); assert.equal(sent.length, 0, 'no yes, no photo')
+  await check(x).click(); await box.getByRole('button', { name: 'Send this photo' }).click(); await x.p.getByText('The AI is looking at the front photo.').waitFor(); await box.waitFor({ state: 'detached' })
+  await sentAll(1); await x.p.locator('.qk').getByRole('button', { name: 'Please wait' }).click({ force: true }); go()
+  const row = x.p.locator('.qk-row', { hasText: 'A picture of almond' }); await row.getByText('Flavour (Badam)').waitFor(); await x.p.getByText('The picture is checked.').waitFor(); assert.equal(sent.length, 1); await x.p.getByRole('button', { name: 'Turn it to the front' }).waitFor()
+  const [r] = sent, body = r.postDataBuffer(); assert.equal(r.url(), HELPER); assert.deepEqual([...body.subarray(0, 3)], [0xff, 0xd8, 0xff]); assert.ok(body.length < 600 * 1024); assert.equal(r.headers().referer, undefined); assert.doesNotMatch(JSON.stringify(r.headers()) + body.toString('latin1'), /Asha|Kabir|Badam/)
+  // the yes and the answer are kept, so the next pack is sent without asking, and this one is never sent twice
+  await x.p.waitForTimeout(300); const k = await saved(x), p = k.packs.find((q) => q.id === 's-moo'); assert.equal(k.rest.ai, true); assert.deepEqual([p.foods, p.food], [['almond', 'milk'], 'Milk'])
+  await x.p.reload(); await open(x, 'Badam milk mix'); await row.waitFor(); assert.equal(await check(x).count(), 0); assert.equal(sent.length, 1); await back(x)
+  await open(x, 'Salted chips'); await check(x).click(); await x.p.getByText('The AI is looking at the front photo.').waitFor(); assert.equal(await box.count(), 0); await sentAll(2); go(); await x.p.getByText('The picture is checked.').waitFor(); ours(x); await x.close()
+})
+test('the picture check fails quietly: used up, busy or no internet, and the rest goes on', async () => {
+  const x = await phone(); await kitchen(x); const sent = await helper(x, (r, n) => n === 1 ? r.fulfill({ status: 503, json: { error: 'used up' } }) : n === 2 ? r.abort() : n === 3 ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fulfill({ json: { foods: [] } }))
+  await open(x, 'Salted chips'); await check(x).click(); await x.p.getByRole('dialog').getByRole('button', { name: 'Send this photo' }).click(); const again = x.p.getByRole('button', { name: 'Try the picture again' }), says = (t) => x.p.locator('.qk').getByText(t).waitFor(), leave = async () => { await back(x); await open(x, 'Salted chips'); await check(x).click() }
+  await says('No more AI checks today.'); assert.equal(await again.count(), 0, 'nothing to press after the last check'); await leave(); await says('No internet just now.'); await again.click(); await says('The AI is busy.'); await x.p.locator('.answer').getByText(/May contain nuts/i).first().waitFor(); await again.click(); await x.p.getByText('The picture is checked. We found nothing to put beside the back.').waitFor(); assert.equal(sent.length, 4); ours(x); await x.close()
+})
+test('with the AI switched off there is no button, and nothing is ever sent', async () => {
+  const x = await phone(); await kitchen(x); const sent = await helper(x, (r) => r.fulfill({ json: { foods: [] } })), sw = x.p.getByRole('switch', { name: /AI checks/ })
+  await x.tab('Settings'); assert.equal(await sw.getAttribute('aria-checked'), 'true'); await sw.click(); await x.p.waitForTimeout(300); await x.p.reload(); await open(x, 'Badam milk mix'); await x.p.locator('.aboutp').waitFor(); assert.equal(await check(x).count(), 0); assert.equal((await saved(x)).rest.ai, false); await back(x)
+  await x.tab('Settings'); await sw.click(); await x.tab('Home'); await open(x, 'Badam milk mix'); await check(x).click(); await x.p.getByRole('dialog').getByRole('button', { name: 'Not now' }).waitFor(); assert.equal(sent.length, 0, 'on again means asked again'); await x.close()
+})
+test('a photo of the back is never offered, and the kind goes on a pack with none', async () => {
+  const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const x = await phone(); await kitchen(x, one({ name: 'Quick bite', img })); await open(x, 'Quick bite'); await x.p.locator('.aboutp').waitFor(); assert.equal(await check(x).count(), 0); await x.close()
+  const y = await phone(); await kitchen(y, one({ name: 'Quick bite', img, frontPic: true })); await helper(y, (r) => r.fulfill({ json: { foods: ['peanut'], kind: 'Nuts' } })); await open(y, 'Quick bite'); await check(y).click(); await y.p.getByRole('dialog').getByRole('button', { name: 'Send this photo' }).click()
+  await y.p.locator('.qk-row', { hasText: 'A picture of peanut' }).getByText(/We did not find peanut/).waitFor(); await y.p.waitForTimeout(300); assert.equal((await saved(y)).packs[0].food, 'Nuts'); ours(y); await y.close()
+})
 test('every screen works for screen readers, in light and dark, and fits small phones', async () => {
   const x = await phone(); await kitchen(x); const axe = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8'), wrong = []
   const look = async (at) => { await x.p.waitForTimeout(450); await x.p.evaluate(axe); for (const v of await x.p.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag22aa'] })).violations.map((v) => v.id + ' ' + v.nodes[0].target))) wrong.push(`${at}: ${v}`)
     for (const width of [320, 390]) { await x.p.setViewportSize({ width, height: 700 }); if (await x.p.evaluate(() => [...document.querySelectorAll('main, .view')].some((e) => e.scrollWidth > innerWidth + 1))) wrong.push(`${at} is wider than ${width}`) } }
-  for (const theme of ['Light', 'Dark']) { await x.tab('Settings'); await x.p.getByRole('button', { name: theme, exact: true }).click(); await look('settings ' + theme); for (const t of ['Home', 'My food', 'Small print', 'People']) { await x.tab(t); await look(t + theme) } await x.tab('Home'); await x.p.getByRole('button', { name: 'History' }).click(); await x.still(); await look('history ' + theme); await back(x); await x.tab('Home'); await open(x, 'Masala chips'); await look('result ' + theme); await back(x); await x.tab('Scan'); await look('scan ' + theme); await back(x) }
+  for (const theme of ['Light', 'Dark']) { await x.tab('Settings'); await x.p.getByRole('button', { name: theme, exact: true }).click(); await look('settings ' + theme); for (const t of ['Home', 'My food', 'Small print', 'People']) { await x.tab(t); await look(t + theme) } await x.tab('Home'); await x.p.getByRole('button', { name: 'History' }).click(); await x.still(); await look('history ' + theme); await back(x); await x.tab('Home'); await open(x, 'Masala chips'); await look('result ' + theme); await check(x).click(); await look('AI sheet ' + theme); await x.p.getByRole('dialog').getByRole('button', { name: 'Not now' }).click(); await x.p.waitForTimeout(300); await back(x); await x.tab('Scan'); await look('scan ' + theme); await back(x) }
   assert.deepEqual(wrong, []); await x.close()
 })
 })

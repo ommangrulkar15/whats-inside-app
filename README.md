@@ -5,7 +5,8 @@ A web app for phones that reads the small print on Indian food packs, and checks
 
 ![Home and History](docs/screens.png)
 
-Photos are read on the phone and never uploaded. There is no account and no server.
+Photos are read on the phone. There is no account.
+Only when you tap “Check the picture”, a small copy of the front photo goes to an AI on Cloudflare, which says which foods the picture shows. The first time the app asks, and it can be switched off. Only the photo goes: no names and no allergies saved in the app.
 If a barcode is on a photo, only its number is looked up on Open Food Facts, as a second check. This can be switched off.
 This is an early version, not yet tested with real shoppers. It shows what a pack prints, can misread, and is not medical advice: always check the pack.
 
@@ -21,10 +22,10 @@ The website with the story and the demo: https://ommangrulkar15.github.io/whats-
 | `src/read.ts`, `reader*.ts`, `public/reader` | Photo to words, on the phone. PaddleOCR models (Apache-2.0), onnxruntime-web (MIT) |
 | `src/db.ts`, `saved.ts`, `store.tsx` | Saving on the phone, and refusing damaged data |
 | `src/phone.ts`, `sw.js`, `vite.config.ts` | Home screen, offline, what the page may load |
-| `src/screens.tsx`, `sheets.tsx`, `about.tsx`, `crop.tsx`, `front.tsx`, `camera.tsx`, `print.tsx`, `tips.tsx`, `quick.tsx`, `ui.tsx` | Screens |
-| `src/promises.ts`, `picture.ts` | Puts claims on the front beside the back. The picture check is switched off |
+| `src/screens.tsx`, `sheets.tsx`, `about.tsx`, `crop.tsx`, `front.tsx`, `camera.tsx`, `print.tsx`, `tips.tsx`, `quick.tsx`, `ai.tsx`, `ui.tsx` | Screens |
+| `src/promises.ts`, `picture.ts` | Puts claims on the front beside the back. The picture check goes through a small helper on Cloudflare Workers AI |
 
 Rules that must not change: never say a pack is safe, never score it, never guess, allergies first,
-and nothing about a person leaves the phone.
+nothing about a person leaves the phone, and a photo leaves it only after a tap.
 
 Photo credits are in [CREDITS.md](CREDITS.md), licences of the reader in `public/reader/NOTICE.txt`. The packs are not real brands.
