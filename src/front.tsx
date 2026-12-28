@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { Camera, ChevronRight, FlaskConical, Pencil } from 'lucide-react'
+import { Camera, Candy, FlaskConical, Pencil, Utensils } from 'lucide-react'
 import { DAY, canDay, pairs, reason, samePack, serving, spoons, stars, sugarNames, type Pair, type Star } from './claims.ts'
 import { salt, tidy } from './engine.ts'
 import { claims, type Claim } from './promises.ts'
@@ -31,9 +31,9 @@ function Two({ all, quiet, p }: { all: Pair[]; quiet: (x: Pair) => boolean; p: P
   const [on, set] = useState(false), sign = all.find((x) => x.kind === 'star' || x.kind === 'lost')?.sign, leads = all.some((x) => x.kind === 'star')
   // without a close-up of both, the words alone tell it
   const show = !!sign && !!p.zoom?.star && !!p.img, turn = on && !!p.zoom?.note && !!p.back
-  return <div className="two-sides">{show && <Stage p={p} turned={turn} />}<div><small>Front says</small><q>{all[0].front}</q></div>
+  return <div className="two-sides">{show && <Stage p={p} turned={turn} />}<div><small>The front says</small><q>{all[0].front}</q></div>
     {leads && !on && <Btn onClick={() => { buzz(); set(true) }}>Follow the {sign}</Btn>}
-    {all.map((x, i) => { const star = x.kind === 'star'; return star && !on ? null : x.back ? <div key={i}><small>{star ? `The ${sign} leads here` : 'Back prints'}</small><motion.q initial={star ? { opacity: 0, y: 10 } : false} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>{x.back}</motion.q>{!star && !quiet(x) && <p>{x.note}.</p>}</div> : <p key={i}>{x.note}</p> })}</div>
+    {all.map((x, i) => { const star = x.kind === 'star'; return star && !on ? null : x.back ? <div key={i}><small>{star ? `The ${sign} leads here` : 'The back says'}</small><motion.q initial={star ? { opacity: 0, y: 10 } : false} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>{x.back}</motion.q>{!star && !quiet(x) && <p>{x.note}.</p>}</div> : <p key={i}>{x.note}</p> })}</div>
 }
 /** Says that there is a small sign, and helps to find what it leads to. It never says what the note will mean. */
 function Sign({ p, x, find }: { p: Pack; x: Star; find: () => void }) {
@@ -63,7 +63,7 @@ export function FrontBack({ p }: { p: PicPack }) {
     } catch (e) { if ((e as Error).name !== 'AbortError') say('Reading did not start. You can type the words instead') } finally { setBusy(null) }
   }
   const input = <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void add(e.target.files?.[0])} />, type = () => sheet('What the front says', <FixFront p={p} />)
-  if (busy !== null) return <section className="sides"><h2 role="status">Reading, on this phone</h2><progress max={1} value={busy} aria-label="Reading" /><div className="two-sides" aria-hidden><div><small>Front says</small><i className="sk" /></div><div><small>Back prints</small>{why ? <q>{why}</q> : <i className="sk" />}</div></div><Btn kind="quiet" onClick={() => stop.current?.abort()}>Cancel</Btn></section>
+  if (busy !== null) return <section className="sides"><h2 role="status">Reading, on this phone</h2><progress max={1} value={busy} aria-label="Reading" /><div className="two-sides" aria-hidden><div><small>The front says</small><i className="sk" /></div><div><small>The back says</small>{why ? <q>{why}</q> : <i className="sk" />}</div></div><Btn kind="quiet" onClick={() => stop.current?.abort()}>Cancel</Btn></section>
   // a front and a back photographed in one go may still be two packs
   const odd = !ask && !!p.front && p.source === 'photo' && !p.says && !p.same && !samePack(p.front, `${p.text} ${p.name}`)
   if (odd) return <section className="sides"><h2>Are these the same pack?</h2><p>We did not find a word that is on both sides.</p><div className="two"><Btn onClick={() => d({ t: 'pack', pack: { ...p, same: true } })}>Yes</Btn><Btn kind="edge" onClick={() => { const q: PicPack = { ...p, front: undefined, zoom: undefined, img: p.back ?? p.img, back: undefined, frontPic: undefined, foods: undefined }; d({ t: 'pack', pack: q }); say('We left the front out') }}>No</Btn></div></section>
@@ -84,13 +84,15 @@ export function FrontBack({ p }: { p: PicPack }) {
   const star = both.some((x) => x.kind === 'star' || x.kind === 'lost') ? null : signed
   if (both.length || rows.length) {
     const foods = both.some((x) => x.kind === 'flavour' || x.kind === 'amount')
-    return <>{star}{input}{quick}<section className="sides">{starry.size > 0 && <h2>Follow the small sign</h2>}{[...starry].map((w) => <Two key={w} p={p} all={both.filter((x) => x.front === w)} quiet={quiet} />)}
+    const fix = <button type="button" className="fix" onClick={type}><Pencil />Front words wrong? Fix them</button>
+    if (!starry.size) return <>{star}{input}{quick}{fix}</>
+    return <>{star}{input}{quick}<section className="sides"><h2>Follow the small sign</h2>{[...starry].map((w) => <Two key={w} p={p} all={both.filter((x) => x.front === w)} quiet={quiet} />)}
       {both.some((x) => x.kind === 'lost') && <Btn kind="edge" onClick={() => take('other')}><Camera /> Photograph another side</Btn>}
-      {foods && !rows.length && <p className="fine"><b>This is not an allergy check.</b></p>}<button type="button" className="fix" onClick={type}><Pencil />Not right? Fix the words</button></section></>
+      {foods && !rows.length && <p className="fine"><b>This is not an allergy check.</b></p>}{fix}</section></>
   }
   if (later || p.front) return <>{star}{input}{quick}</>
-  if (!why) return <>{star}<section className="sides ask-front">{input}<h2>What does the front promise?</h2><p>Photograph it, and see both sides together.</p><div className="two"><Btn onClick={() => (p.says ? keep({ front: p.says }) : take('front'))}>{p.says ? 'Turn it to the front' : <><Camera /> Photograph it</>}</Btn><Btn kind="edge" onClick={() => setLater(true)}>Not now</Btn></div></section>{quick}</>
-  return <>{star}<section className="sides ask-front">{input}<small>The back prints</small><q>{why}</q><h2>See what the front says?</h2><div className="two"><Btn onClick={() => (p.says ? keep({ front: p.says }) : take('front'))}>{p.says ? 'Turn it to the front' : <><Camera /> Photograph it</>}</Btn><Btn kind="edge" onClick={() => setLater(true)}>Not now</Btn></div>{!p.says && <button type="button" className="fix" onClick={type}><Pencil />Type the words instead</button>}</section>{quick}</>
+  if (!why) return <>{star}<div className="offer">{input}<Line icon={<Camera />} title={p.says ? 'Turn it to the front' : 'Add a photo of the front'} note="Then you see both sides together" onClick={() => (p.says ? keep({ front: p.says }) : take('front'))} /></div>{quick}</>
+  return <>{star}<section className="sides ask-front">{input}<h2>Small print on the back</h2><q>{why}</q><p>See what the front says.</p><div className="two"><Btn onClick={() => (p.says ? keep({ front: p.says }) : take('front'))}>{p.says ? 'Turn it to the front' : <><Camera /> Photograph it</>}</Btn><Btn kind="edge" onClick={() => setLater(true)}>Not now</Btn></div>{!p.says && <button type="button" className="fix" onClick={type}><Pencil />Type the words instead</button>}</section>{quick}</>
 }
 
 type Much = 'one' | 'half' | 'all'
@@ -119,6 +121,6 @@ export function InYourDay({ p }: { p: Pack }) {
 }
 function Sums({ p }: { p: Pack }) {
   const { sheet } = useNav(), n = p.nut, k = (p.grams ?? 100) / 100, sv = serving(p.text, p.grams, p.unit), u = p.unit ?? 'g', names = sugarNames(p.text), sugar = n.added !== undefined, day = canDay(n), v = sugar ? n.added! * k : salt(n.sodium ?? 0) * k
-  return <>{(day || n.kcal !== undefined) && <motion.button type="button" whileTap={{ scale: 0.98 }} className="energy inday" onClick={() => (day ? sheet('In your day', <DaySheet p={p} />) : sheet('Nutrition', <NutritionSheet p={p} />))}><span>{day ? <><small>{sugar ? 'Added sugar' : 'Salt'}, {p.grams ? 'whole pack' : `in 100 ${u}`}</small><b>{one(v)} g</b>{sugar && v > 0 && <><Spoons grams={v} /><strong>{spoons(v)}</strong></>}<small>ICMR-NIN’s guide for an adult: up to {sugar ? DAY.sugar : DAY.salt} g a day</small></> : <><b>{Math.round(n.kcal! * k)} kcal</b><small>in {p.grams ? `the whole ${p.grams} ${u}` : `100 ${u}`}</small></>}{sv && <em>The pack counts {sv.size} {u} as one serving. This pack holds {sv.holds % 1 ? 'about ' : ''}{sv.holds}.</em>}</span><ChevronRight /></motion.button>}
-    {names.length > 1 && <motion.button type="button" whileTap={{ scale: 0.98 }} className="names" onClick={() => sheet('Names for sugar', <><p>These words in the ingredients are all kinds of sugar. The one printed first is the largest by weight.</p><ol className="sugars">{names.map((x) => <li key={x}><mark>{x}</mark></li>)}</ol><p className="fine">We look for names we know. A pack may use one we do not know.</p></>)}><b>Sugar is here under {names.length} names</b><span>{names.map((x) => <mark key={x}>{x}</mark>)}</span></motion.button>}</>
+  return <>{(day || n.kcal !== undefined) && <Line icon={<Utensils />} title={day ? `${one(v)} g ${sugar ? 'added sugar' : 'salt'}` : `${Math.round(n.kcal! * k)} kcal`} note={`${p.grams ? 'In the whole pack' : `In 100 ${u}`}${day && sugar && v > 0 ? `, ${spoons(v)}` : ''}${!day && sv ? `. One serving is ${sv.size} ${u}` : ''}`} onClick={() => (day ? sheet('In your day', <DaySheet p={p} />) : sheet('Nutrition', <NutritionSheet p={p} />))} />}
+    {names.length > 1 && <Line icon={<Candy />} title={`Sugar has ${names.length} names here`} note={names.join(', ')} onClick={() => sheet('Names for sugar', <><p>These words in the ingredients are all kinds of sugar. The one printed first is the largest by weight.</p><ol className="sugars">{names.map((x) => <li key={x}><mark>{x}</mark></li>)}</ol><p className="fine">We look for names we know. A pack may use one we do not know.</p></>)} />}</>
 }

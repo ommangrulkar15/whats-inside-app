@@ -56,18 +56,18 @@ test('a photo is read, and with an allergy at home the words must be compared fi
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Fish'] }])); await x.tab('Scan')
   await snap(x, await picture(x, 'img/b-salted.webp')); await readNow(x); await x.p.getByText('Tara: not checked yet').waitFor()
   await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 })
-  await x.p.getByRole('heading', { name: 'Compare the words first' }).waitFor(); assert.equal(await x.p.getByRole('button', { name: 'I ate this' }).count(), 0)
-  await x.p.locator('.action').getByRole('button', { name: 'Compare the words' }).click()
+  await x.p.getByRole('heading', { name: 'Check our reading first' }).waitFor(); assert.equal(await x.p.getByRole('button', { name: 'I ate this' }).count(), 0)
+  await x.p.locator('.action').getByRole('button', { name: 'Check the words' }).click()
   const box = x.p.getByRole('dialog'); assert.ok(await box.locator('.peek img').isVisible(), 'the photo is beside the words'); assert.match(await box.locator('textarea').inputValue(), /traces of nuts/i)
   await box.getByRole('button', { name: /the words match my pack/ }).evaluate((b) => b.click()); await x.p.getByRole('button', { name: 'I ate this' }).waitFor(); await x.close()
 })
 test('a pack nobody compared looks clean on no screen', async () => {
   const x = await phone(); await kitchen(x, one({ checked: false, name: 'Oat bar', text: 'Ingredients: Oats, Sugar.', useBy: '2031-01-01' }, [{ id: 'k', name: 'Tara', avoids: ['Peanuts'] }]))
-  await x.p.getByRole('button', { name: /Checking for/ }).click(); await x.p.getByRole('dialog').getByRole('button', { name: /Tara/ }).click(); await x.p.waitForTimeout(400); assert.doesNotMatch(await x.p.locator('.shelf').innerText(), /Nothing on the list/)
+  await x.p.getByRole('button', { name: /Checking for/ }).click(); await x.p.getByRole('dialog').getByRole('button', { name: /Tara/ }).click(); await x.p.waitForTimeout(400); assert.doesNotMatch(await x.p.locator('.shelf').innerText(), /Did not find|Nothing/)
   await x.tab('People'); await x.p.getByText('1 pack needs a look').waitFor()
-  await x.tab('Home'); await x.p.getByRole('button', { name: 'A guest' }).click(); await x.p.getByRole('button', { name: 'Check for a guest' }).click(); await x.still(); await x.p.getByRole('button', { name: 'Peanuts', exact: true }).click(); await x.p.getByText('Compare first').waitFor(); assert.equal(await x.p.getByText(/^Not printed on/).count(), 0); await back(x)
+  await x.tab('Home'); await x.p.getByRole('button', { name: 'A guest' }).click(); await x.p.getByRole('button', { name: 'Check for a guest' }).click(); await x.still(); await x.p.getByRole('button', { name: 'Peanuts', exact: true }).click(); await x.p.getByText('Check first').waitFor(); assert.equal(await x.p.getByText(/^Not printed on/).count(), 0); await back(x)
   await open(x, 'Oat bar'); await x.p.getByRole('button', { name: 'More' }).click(); await x.p.getByRole('button', { name: /Correct what we read/ }).click(); await x.p.getByRole('button', { name: 'Save changes' }).click()
-  await x.p.getByRole('heading', { name: 'Compare the words first' }).waitFor(); await x.close()
+  await x.p.getByRole('heading', { name: 'Check our reading first' }).waitFor(); await x.close()
 })
 test('something typed under "Something else" is saved without tapping Add', async () => {
   const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar. Contains cashew nuts.' })); await x.tab('People')
@@ -95,10 +95,16 @@ test('it opens, and reads a new pack, without internet', async () => {
 })
 test('an allergy is shown for the right person', async () => {
   const x = await phone(); await kitchen(x); await open(x, 'Toned milk'); await x.p.locator('.answer').getByText('Asha avoids milk').waitFor()
-  assert.match(await x.p.locator('.answer').innerText(), /Kabir: nothing on the list is printed/); await x.close()
+  assert.match(await x.p.locator('.answer').innerText(), /Kabir: nothing found in the words we read/); await x.close()
 })
 test('with nobody added, the allergens still come first', async () => {
   const x = await phone(); await kitchen(x, one()); await open(x, 'Milk bar'); await x.p.locator('.answer').getByText('Contains milk and soy').waitFor(); await x.close()
+})
+test('when picture and back fit, one line says so, marked as AI, and a tap shows the words', async () => {
+  const x = await phone(); await kitchen(x, one({ name: 'Dark bar', text: 'Ingredients: Cocoa Solids, Sugar. May contain milk.', img: 'img/f-choco.webp', frontPic: true, foods: ['cocoa bean'], useBy: '2031-01-01' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(x, 'Dark bar')
+  await x.p.getByRole('heading', { name: 'Warning for Tara' }).waitFor(); await x.p.locator('.answer').getByText(/May contain milk/).waitFor(); await x.p.locator('.answer').getByText('Use by 1 Jan 2031').waitFor()
+  const line = x.p.getByRole('button', { name: /The picture fits the back.*AI saw cocoa bean.*can be wrong.*not an allergy check/ }); assert.equal(await x.p.locator('.qk-row').count(), 0); await line.click(); await x.p.locator('.qk-row').getByText('Cocoa Solids').waitFor()
+  await x.p.locator('.answer').getByRole('button', { name: /See the words/ }).click(); await x.p.getByRole('dialog').getByText('We found “milk”.').waitFor(); await x.close()
 })
 test('"I ate this" chooses nobody, and warns the person who avoids it', async () => {
   const x = await phone(); await kitchen(x); await open(x, 'Badam milk mix'); await x.p.getByRole('button', { name: 'I ate this' }).click()
@@ -115,7 +121,7 @@ test('a blurry photo can wait on the shelf, and is read again in its place', asy
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Tree nuts'] }])); await x.tab('Scan')
   await snap(x, await picture(x, 'img/b-salted.webp', 14)); await readNow(x); await x.p.getByRole('alert').getByText('Nothing is checked for Tara yet.').waitFor({ timeout: 60000 })
   await x.p.getByRole('button', { name: 'Save it as not read' }).click(); await x.p.locator('.shelf button', { hasText: /read yet/i }).click()
-  assert.doesNotMatch(await x.p.locator('.answer').innerText(), /nothing on the list/i)
+  assert.doesNotMatch(await x.p.locator('.answer').innerText(), /nothing found|did not find/i)
   await x.p.getByRole('button', { name: 'Photograph it again' }).click(); await snap(x, await picture(x, 'img/b-salted.webp')); await readNow(x)
   await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 }); await x.p.locator('.answer').getByText(/May contain nuts/).waitFor()
   assert.deepEqual((await saved(x)).packs.map((p) => !!p.text.trim()), [true, true]); await x.close()
@@ -124,13 +130,13 @@ test('front and back go in together, one is cropped, and the pack tells its whol
   const x = await phone(); await x.tab('Scan'); await snap(x, await picture(x, 'img/b-noodles.webp'), true)
   await x.p.getByRole('button', { name: /^Front/ }).click(); const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/f-noodles.webp')); await x.p.getByRole('button', { name: 'Use this photo' }).click()
   await x.p.getByRole('button', { name: 'Read these 2 photos' }).click(); const name = x.p.getByLabel('Name of this pack'); await name.waitFor({ timeout: 60000 }); assert.match(await name.inputValue(), /twirlo/i); await name.fill('Test noodles')
-  await x.p.getByRole('button', { name: /Show me the answer/ }).click(); const card = x.p.locator('.aboutp'); assert.match(await card.innerText(), /Use by\s+6 Jun 2027/); assert.match(await card.innerText(), /Packed on\s+6 Sept? 2026/); assert.match(await card.innerText(), /₹15/)
-  await card.getByRole('button', { name: 'Edit' }).click(); await x.p.getByLabel('What you paid, ₹').fill('12'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await card.getByText('₹3 less').waitFor(); const kept = (await saved(x)).packs[0]; assert.equal(kept.paid, 12); assert.equal(kept.frontPic, true, 'the picture check knows this is the front'); await x.close()
+  await x.p.getByRole('button', { name: /Show me the answer/ }).click(); const card = x.p.locator('.aboutp'), about = () => x.p.getByRole('button', { name: /^About this pack/ }).click(); await about(); assert.match(await card.innerText(), /Use by\s+6 Jun 2027/); assert.match(await card.innerText(), /Packed on\s+6 Sept? 2026/); assert.match(await card.innerText(), /₹15/)
+  await card.getByRole('button', { name: 'Edit' }).click(); await x.p.getByLabel('What you paid, ₹').fill('12'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await about(); await card.getByText('₹3 less').waitFor(); const kept = (await saved(x)).packs[0]; assert.equal(kept.paid, 12); assert.equal(kept.frontPic, true, 'the picture check knows this is the front'); await x.close()
 })
 test('a barcode the list does not have: the photo is saved with it, and it is known next time', async () => {
   const x = await phone(); await x.p.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, body: '' })); const ask = async () => { await x.p.getByRole('button', { name: /Use the barcode/ }).click(); await x.p.getByLabel('Number under the barcode').fill('8901234567890'); await x.p.getByRole('button', { name: 'Look it up' }).click() }
   await x.tab('Scan'); await ask(); await x.p.getByRole('dialog').getByRole('button', { name: 'Photograph the back' }).click(); await x.p.waitForTimeout(400); await snap(x, await picture(x, 'img/b-biscuits.webp')); await readNow(x)
-  await x.p.getByLabel('Name of this pack').fill('Corner shop biscuits', { timeout: 60000 }); await x.p.getByRole('button', { name: /Show me the answer/ }).click(); await x.p.locator('.aboutp').waitFor(); await back(x)
+  await x.p.getByLabel('Name of this pack').fill('Corner shop biscuits', { timeout: 60000 }); await x.p.getByRole('button', { name: /Show me the answer/ }).click(); await x.p.getByRole('button', { name: /^Barcode read.*not on the free public list yet/ }).waitFor(); await back(x)
   await x.tab('Scan'); await ask(); await x.p.getByRole('dialog').getByLabel('Name', { exact: true }).waitFor(); assert.equal(await x.p.getByRole('dialog').getByLabel('Name', { exact: true }).inputValue(), 'Corner shop biscuits'); assert.ok(x.errors.splice(0).every((e) => /openfoodfacts/.test(e))); await x.close()
 })
 test('a photo can say which side it shows, before and after it is added', async () => {
@@ -154,7 +160,7 @@ test('the mark on the front is seen by itself, and the barcode is a second pair 
   await x.tab('Scan'); await x.p.getByRole('button', { name: /Use the barcode/ }).click(); await x.p.getByLabel('Number under the barcode').fill('8901234567890'); await x.p.getByRole('button', { name: 'Look it up' }).click(); await x.p.getByRole('dialog').getByRole('button', { name: 'Photograph the back' }).click(); await x.p.waitForTimeout(400)
   await snap(x, await picture(x, 'img/b-noodles.webp')); await x.p.getByRole('button', { name: /^Front/ }).click(); const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/f-chips.webp')); await x.p.getByRole('button', { name: 'Use this photo' }).click(); await readNow(x)
   await x.p.getByRole('button', { name: /Show me the answer/ }).click({ timeout: 60000 }); await x.p.locator('.answer').getByText('We saw it in your photo').waitFor(); await x.p.locator('.answer').getByText(/free public list names “peanuts”/).waitFor()
-  await x.p.locator('.aboutp').getByRole('button', { name: /Also names .*peanuts/ }).click(); await x.p.getByText('What your pack prints always counts more').waitFor(); const k = await saved(x); assert.equal(k.packs.find((p) => p.name !== 'Milk bar').mark, 'veg'); assert.ok(x.errors.splice(0).every((e) => /openfoodfacts/.test(e))); await x.close()
+  await x.p.getByRole('button', { name: /public list also names .*peanuts/ }).click(); await x.p.getByText('What your pack prints always counts more').waitFor(); const k = await saved(x); assert.equal(k.packs.find((p) => p.name !== 'Milk bar').mark, 'veg'); assert.ok(x.errors.splice(0).every((e) => /openfoodfacts/.test(e))); await x.close()
 })
 test('damaged data is put aside, not lost and not shown as an empty avoid list', async () => {
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }]))
@@ -223,26 +229,26 @@ test('the front photo leaves only after a yes, and only that photo', async () =>
   await x.p.reload(); await open(x, 'Badam milk mix'); await check(x).click(); await box.getByRole('button', { name: 'Close' }).click(); await box.waitFor({ state: 'detached' }); assert.equal(sent.length, 0, 'no yes, no photo')
   await check(x).click(); await box.getByRole('button', { name: 'Send this photo' }).click(); await x.p.getByText('The AI is looking at the front photo.').waitFor(); await box.waitFor({ state: 'detached' })
   await sentAll(1); await x.p.locator('.qk').getByRole('button', { name: 'Please wait' }).click({ force: true }); go()
-  const row = x.p.locator('.qk-row', { hasText: 'A picture of almond' }); await row.getByText('Flavour (Badam)').waitFor(); await x.p.getByText('The picture is checked.').waitFor(); assert.equal(sent.length, 1); await x.p.getByRole('button', { name: 'Turn it to the front' }).waitFor()
+  const row = x.p.locator('.qk-row', { hasText: 'A picture of almond' }); await row.getByText('Flavour (Badam)').waitFor(); await row.getByText('AI', { exact: true }).waitFor(); await x.p.locator('.qk').getByText('AI can be wrong. This is not an allergy check.').waitFor(); await x.p.getByRole('status').getByText('The picture is checked.').waitFor({ state: 'attached' }); assert.equal(sent.length, 1); await x.p.getByRole('button', { name: 'Turn it to the front' }).waitFor()
   const [r] = sent, body = r.postDataBuffer(); assert.equal(r.url(), HELPER); assert.deepEqual([...body.subarray(0, 3)], [0xff, 0xd8, 0xff]); assert.ok(body.length < 600 * 1024); assert.equal(r.headers().referer, undefined); assert.doesNotMatch(JSON.stringify(r.headers()) + body.toString('latin1'), /Asha|Kabir|Badam/)
   // the yes and the answer are kept, so the next pack is sent without asking, and this one is never sent twice
   await x.p.waitForTimeout(300); const k = await saved(x), p = k.packs.find((q) => q.id === 's-moo'); assert.equal(k.rest.ai, true); assert.deepEqual([p.foods, p.food], [['almond', 'milk'], 'Milk'])
   await x.p.reload(); await open(x, 'Badam milk mix'); await row.waitFor(); assert.equal(await check(x).count(), 0); assert.equal(sent.length, 1); await back(x)
-  await open(x, 'Salted chips'); await check(x).click(); await x.p.getByText('The AI is looking at the front photo.').waitFor(); assert.equal(await box.count(), 0); await sentAll(2); go(); await x.p.getByText('The picture is checked.').waitFor(); ours(x); await x.close()
+  await open(x, 'Salted chips'); await check(x).click(); await x.p.getByText('The AI is looking at the front photo.').waitFor(); assert.equal(await box.count(), 0); await sentAll(2); go(); await x.p.getByText(/We did not find almond/).waitFor(); ours(x); await x.close()
 })
 test('the picture check fails quietly: used up, busy or no internet, and the rest goes on', async () => {
   const x = await phone(); await kitchen(x); const sent = await helper(x, (r, n) => n === 1 ? r.fulfill({ status: 503, json: { error: 'used up' } }) : n === 2 ? r.abort() : n === 3 ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fulfill({ json: { foods: [] } }))
   await open(x, 'Salted chips'); await check(x).click(); await x.p.getByRole('dialog').getByRole('button', { name: 'Send this photo' }).click(); const again = x.p.getByRole('button', { name: 'Try the picture again' }), says = (t) => x.p.locator('.qk').getByText(t).waitFor(), leave = async () => { await back(x); await open(x, 'Salted chips'); await check(x).click() }
-  await says('No more AI checks today.'); assert.equal(await again.count(), 0, 'nothing to press after the last check'); await leave(); await says('No internet just now.'); await again.click(); await says('The AI is busy.'); await x.p.locator('.answer').getByText(/May contain nuts/i).first().waitFor(); await again.click(); await x.p.getByText('The picture is checked. We found nothing to put beside the back.').waitFor(); assert.equal(sent.length, 4); ours(x); await x.close()
+  await says('No more AI checks today.'); assert.equal(await again.count(), 0, 'nothing to press after the last check'); await leave(); await says('No internet just now.'); await again.click(); await says('The AI is busy.'); await x.p.locator('.answer').getByText(/May contain nuts/i).first().waitFor(); await again.click(); await x.p.getByText('AI looked, and found no food to compare.').waitFor(); assert.equal(sent.length, 4); ours(x); await x.close()
 })
 test('with the AI switched off there is no button, and nothing is ever sent', async () => {
   const x = await phone(); await kitchen(x); const sent = await helper(x, (r) => r.fulfill({ json: { foods: [] } })), sw = x.p.getByRole('switch', { name: /AI checks/ })
-  await x.tab('Settings'); assert.equal(await sw.getAttribute('aria-checked'), 'true'); await sw.click(); await x.p.waitForTimeout(300); await x.p.reload(); await open(x, 'Badam milk mix'); await x.p.locator('.aboutp').waitFor(); assert.equal(await check(x).count(), 0); assert.equal((await saved(x)).rest.ai, false); await back(x)
+  await x.tab('Settings'); assert.equal(await sw.getAttribute('aria-checked'), 'true'); await sw.click(); await x.p.waitForTimeout(300); await x.p.reload(); await open(x, 'Badam milk mix'); await x.p.getByRole('button', { name: /^About this pack/ }).waitFor(); assert.equal(await check(x).count(), 0); assert.equal((await saved(x)).rest.ai, false); await back(x)
   await x.tab('Settings'); await sw.click(); await x.tab('Home'); await open(x, 'Badam milk mix'); await check(x).click(); await x.p.getByRole('dialog').getByRole('button', { name: 'Not now' }).waitFor(); assert.equal(sent.length, 0, 'on again means asked again'); await x.close()
 })
 test('a photo of the back is never offered, and the kind goes on a pack with none', async () => {
   const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-  const x = await phone(); await kitchen(x, one({ name: 'Quick bite', img })); await open(x, 'Quick bite'); await x.p.locator('.aboutp').waitFor(); assert.equal(await check(x).count(), 0); await x.close()
+  const x = await phone(); await kitchen(x, one({ name: 'Quick bite', img })); await open(x, 'Quick bite'); await x.p.getByRole('button', { name: /^About this pack/ }).waitFor(); assert.equal(await check(x).count(), 0); await x.close()
   const y = await phone(); await kitchen(y, one({ name: 'Quick bite', img, frontPic: true })); await helper(y, (r) => r.fulfill({ json: { foods: ['peanut'], kind: 'Nuts' } })); await open(y, 'Quick bite'); await check(y).click(); await y.p.getByRole('dialog').getByRole('button', { name: 'Send this photo' }).click()
   await y.p.locator('.qk-row', { hasText: 'A picture of peanut' }).getByText(/We did not find peanut/).waitFor(); await y.p.waitForTimeout(300); assert.equal((await saved(y)).packs[0].food, 'Nuts'); ours(y); await y.close()
 })
