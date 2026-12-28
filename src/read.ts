@@ -132,20 +132,21 @@ class Broke extends Error {}
 const STALL = 60000
 export async function readPhotos(photos: Photo[], onStep: (done: number) => void, stop: AbortSignal, see?: See): Promise<Reading> {
   clearTimeout(sleep); busy++; mark(true)
-  let pass = 0, idle = 0, was = Date.now(), broke = 0, giveUp = (_: Error) => {}
+  let over = false, pass = 0, idle = 0, was = Date.now(), broke = 0, giveUp = (_: Error) => {}
   // a phone that sleeps, or shows another app, stops this clock too: only time in which we really waited counts
   const tick = setInterval(() => { const now = Date.now(); idle += Math.min(now - was, 2000); was = now; if (idle > STALL) giveUp(new Broke('reading stalled')) }, 1000)
   const alive = () => { idle = 0 }, halt = () => giveUp(new DOMException('stopped', 'AbortError')); stop.addEventListener('abort', halt)
   const within = <T,>(p: Promise<T>) => new Promise<T>((ok, no) => { giveUp = no; alive(); if (stop.aborted) halt(); p.then(ok, no) })
   // we do not know how many looks a photo needs, so each one fills half of what is left
-  const step = (n: number) => { alive(); onStep(1 - 0.5 ** (pass + n)) }
+  // news still on its way when we stopped must not bring the reading screen back
+  const step = (n: number) => { alive(); if (!over) onStep(1 - 0.5 ** (pass + n)) }
   const bad: Bad[] = [], out: string[] = [], sides: { i: number; text: string; sure: number; many: boolean; lost: number; back: boolean; front: Front }[] = [], hunts: (() => Promise<void>)[] = []
   let words: Spot[] = [], page = '', at = 0, zoom: Reading['zoom'] = {}, name = '', dim: Box[] = [], why: Why | null = null, front: Front | undefined, frontAt: number | undefined, first: unknown
   let used: HTMLCanvasElement[] = []
   const tidyUp = () => { used.forEach(free); used = [] }
   const look = async (i: number, f: Blob | string, max: number, turn: number, part?: Box, faint = false) => {
     const w = await within(reader(alive)).catch((e) => { throw stop.aborted || e instanceof Broke || /fetch|network|load failed|\.gz \d/i.test(String(e?.message ?? e)) ? e : new Broke(String(e)) }), c = await within(toCanvas(f, max, turn, part)); used.push(c); if (faint) lift(c); if (see) see({ page: small(c), photo: i })
-    const data = await within(w.recognize(c, step, (s) => { alive(); see?.(s) })).catch((e) => { throw stop.aborted || e instanceof Broke ? e : new Broke(String(e?.message ?? e)) }), all = data.words
+    const data = await within(w.recognize(c, step, (s) => { alive(); if (!over) see?.(s) })).catch((e) => { throw stop.aborted || e instanceof Broke ? e : new Broke(String(e?.message ?? e)) }), all = data.words
     pass++
     // a line we are unsure of still counts when it may be about an allergy: the rules ask about odd words
     const maybe = data.lost.filter((l) => /cont|trace|aller|may /i.test(l) || ALLERGENS.some((a) => check(l, a)))
@@ -230,7 +231,7 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
     if (swap) { front = swap.front; frontAt = swap.i }
     const all = around(sides.map((x) => x.text)), dated = !!details([all, ...out].join('\n')).useBy
     return { text: [all, ...out].join('\n'), sure: Math.min(100, ...count.filter((x) => x.i === at || x.many).map((x) => x.sure)), words, page, zoom, name, dim, lost: count.reduce((n, x) => n + x.lost, 0), why, at, front, frontAt, bad: bad.filter((x) => x.i !== swap?.i && (x.why !== 'date' || !dated)) }
-  } catch (e) { if (busy < 2) shut(); throw e } finally { clearInterval(tick); stop.removeEventListener('abort', halt); if (!--busy) { mark(false); clearTimeout(sleep); sleep = setTimeout(shut, 4000) } }
+  } catch (e) { if (busy < 2) shut(); throw e } finally { over = true; clearInterval(tick); stop.removeEventListener('abort', halt); if (!--busy) { mark(false); clearTimeout(sleep); sleep = setTimeout(shut, 4000) } }
 }
 const isFront = (p: Photo) => typeof p === 'object' && 'src' in p && !!p.front
 
