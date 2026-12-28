@@ -20,14 +20,14 @@ async function phone(more = {}) {
   const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', ...more }), p = await c.newPage(), errors = []
   p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) errors.push(m.text()) })
   p.on('request', (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(url).origin) errors.push('left the phone: ' + u.host) })
-  await p.goto(url); if (!more.guide) await p.getByRole('button', { name: 'Skip' }).click(); await p.getByRole('heading', { name: 'What are you holding?' }).waitFor()
+  await p.goto(url); if (!more.guide) { await p.getByRole('button', { name: 'Skip' }).click(); await p.waitForTimeout(250) /* saved before a test reloads */ } await p.getByRole('heading', { name: 'What are you holding?' }).waitFor()
   // the old screen has left when only one is there
   const still = () => p.waitForFunction(() => document.querySelectorAll('.view').length === 1)
-  return { p, errors, still, tab: async (n) => { await still(); await p.locator('nav.tabs').getByText(n).click(); await p.waitForTimeout(60); await still() }, close: async () => { assert.deepEqual(errors, []); await c.close() } }
+  return { p, errors, still, tab: async (n) => { await still(); if (n === 'People') { await p.locator('nav.tabs').getByText('Settings').click(); await p.waitForTimeout(60); await still(); await p.getByRole('button', { name: /People at home/ }).click() } else await p.locator('nav.tabs').getByText(n).click(); await p.waitForTimeout(60); await still() }, close: async () => { assert.deepEqual(errors, []); await c.close() } }
 }
 const kitchen = async (x, k = samples()) => {
   await x.tab('Settings'); await x.p.locator('input[accept*=json]').setInputFiles({ name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(k)) })
-  await x.p.getByText('Copy brought back').last().waitFor(); await x.tab('Home'); await x.p.getByRole('heading', { name: 'On your shelf' }).waitFor()
+  await x.p.getByText('Copy brought back').last().waitFor(); await x.tab('Home'); await x.p.getByRole('heading', { name: 'Use these first' }).waitFor()
 }
 const one = (more = {}, people = []) => ({ packs: [{ id: 'a', name: 'Milk bar', text: 'Ingredients: Sugar, Milk Solids. Contains milk and soy.', nut: {}, mark: 'veg', source: 'photo', added: '2026-12-25', checked: true, ...more }], people, eaten: [] })
 const back = async (x) => { await x.still(); await x.p.getByRole('button', { name: 'Back', exact: true }).click(); await x.still() }
@@ -70,14 +70,14 @@ test('a pack nobody compared looks clean on no screen', async () => {
   await x.p.getByRole('heading', { name: 'Compare the words first' }).waitFor(); await x.close()
 })
 test('something typed under "Something else" is saved without tapping Add', async () => {
-  const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar. Contains cashew nuts.' })); await x.tab('People'); await x.p.getByRole('button', { name: /Add a person/ }).click(); await x.still()
+  const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar. Contains cashew nuts.' })); await x.tab('People')
   await x.p.getByPlaceholder('Name').fill('Tara'); await x.p.getByPlaceholder('For example, jaggery').fill('Cashews'); await x.p.getByRole('button', { name: 'Save', exact: true }).click(); await x.still()
   await x.tab('Home'); await open(x, 'Milk bar'); await x.p.locator('.answer').getByText(/Tara avoids cashews/).waitFor(); await x.close()
 })
 test('the guide shows each button once to a new person, and again from Settings', async () => {
-  const x = await phone({ guide: true }), title = x.p.locator('.gcard h2'), says = async (t) => { await x.p.waitForFunction((t) => document.querySelector('.gcard h2')?.textContent === t, t) }, next = () => x.p.getByRole('button', { name: 'Next' }).click()
+  const x = await phone({ guide: true }), title = x.p.locator('.gcard h2'), says = async (t) => { await x.p.waitForFunction((t) => document.querySelector('.gcard h2')?.textContent === t, t) }, next = () => x.p.getByRole('button', { name: 'Next', exact: true }).click()
   await says('Small print, made big'); await x.p.getByRole('button', { name: 'Show me the buttons' }).click()
-  for (const t of ['Scan', 'No good light?', 'People', 'My food', 'Settings']) { await says(t); await x.p.waitForTimeout(500); if (t !== 'No good light?') { const r = await x.p.locator('.ringed').boundingBox(), b = await x.p.locator('nav.tabs button', { hasText: t }).boundingBox(); assert.ok(r.x <= b.x && r.x + r.width >= b.x + b.width && r.y <= b.y, `the ring is around ${t}`) } await next() }
+  for (const t of ['Scan', 'No good light?', 'People', 'My food', 'Small print', 'Settings']) { await says(t); await x.p.waitForTimeout(500); if (!['No good light?', 'People'].includes(t)) { const r = await x.p.locator('.ringed').boundingBox(), b = await x.p.locator('nav.tabs button', { hasText: t }).boundingBox(); assert.ok(r.x <= b.x && r.x + r.width >= b.x + b.width && r.y <= b.y, `the ring is around ${t}`) } await next() }
   await says('Keep the pack in your hand'); await x.p.getByRole('button', { name: 'Look around first' }).click(); await title.waitFor({ state: 'detached' }); await x.p.waitForTimeout(300); await x.p.reload(); await x.p.getByRole('heading', { name: 'What are you holding?' }).waitFor(); assert.equal(await title.count(), 0)
   await kitchen(x); await x.tab('Settings'); await x.p.getByRole('button', { name: /Show me how it works/ }).click(); await says('Small print, made big'); await x.p.getByRole('button', { name: 'Show me the buttons' }).click(); await next(); await says('Ways to check'); await x.p.keyboard.press('Escape'); await title.waitFor({ state: 'detached' }); await x.close()
 })
@@ -172,7 +172,7 @@ test('two open windows never write an old kitchen over a new one', async () => {
   const x = await phone(), q = await x.p.context().newPage(); await q.goto(url); await q.getByRole('heading', { name: 'What are you holding?' }).waitFor()
   await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await q.getByRole('button', { name: /Checking for Tara/ }).waitFor()
   await q.locator('nav.tabs').getByText('Settings').click(); await q.getByRole('button', { name: 'Dark' }).click()
-  await q.locator('nav.tabs').getByText('People').click(); await q.waitForTimeout(400); await q.getByRole('button', { name: /Add a person/ }).click(); await q.waitForTimeout(400); await q.getByPlaceholder('Name').fill('Dev'); await q.getByRole('button', { name: 'Save', exact: true }).click(); await q.getByText('Dev').first().waitFor(); await q.waitForTimeout(400)
+  await q.getByRole('button', { name: /People at home/ }).click(); await q.waitForTimeout(400); await q.getByRole('button', { name: /Add a person/ }).click(); await q.waitForTimeout(400); await q.getByPlaceholder('Name').fill('Dev'); await q.getByRole('button', { name: 'Save', exact: true }).click(); await q.getByText('Dev').first().waitFor(); await q.waitForTimeout(400)
   assert.deepEqual((await saved(x)).rest.people.map((p) => p.name), ['Tara', 'Dev']); await x.close()
 })
 test('an old copy never takes away something a person avoids now', async () => {
@@ -215,7 +215,18 @@ test('every screen works for screen readers, in light and dark, and fits small p
   const x = await phone(); await kitchen(x); const axe = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8'), wrong = []
   const look = async (at) => { await x.p.waitForTimeout(450); await x.p.evaluate(axe); for (const v of await x.p.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag22aa'] })).violations.map((v) => v.id + ' ' + v.nodes[0].target))) wrong.push(`${at}: ${v}`)
     for (const width of [320, 390]) { await x.p.setViewportSize({ width, height: 700 }); if (await x.p.evaluate(() => [...document.querySelectorAll('main, .view')].some((e) => e.scrollWidth > innerWidth + 1))) wrong.push(`${at} is wider than ${width}`) } }
-  for (const theme of ['Light', 'Dark']) { await x.tab('Settings'); await x.p.getByRole('button', { name: theme, exact: true }).click(); await look('settings ' + theme); for (const t of ['Home', 'My food', 'People']) { await x.tab(t); await look(t + theme) } await x.tab('Home'); await x.p.getByRole('button', { name: 'History' }).click(); await x.still(); await look('history ' + theme); await back(x); await x.tab('Home'); await open(x, 'Masala chips'); await look('result ' + theme); await back(x); await x.tab('Scan'); await look('scan ' + theme); await back(x) }
+  for (const theme of ['Light', 'Dark']) { await x.tab('Settings'); await x.p.getByRole('button', { name: theme, exact: true }).click(); await look('settings ' + theme); for (const t of ['Home', 'My food', 'Small print', 'People']) { await x.tab(t); await look(t + theme) } await x.tab('Home'); await x.p.getByRole('button', { name: 'History' }).click(); await x.still(); await look('history ' + theme); await back(x); await x.tab('Home'); await open(x, 'Masala chips'); await look('result ' + theme); await back(x); await x.tab('Scan'); await look('scan ' + theme); await back(x) }
   assert.deepEqual(wrong, []); await x.close()
 })
+})
+test('the tips turn one by one, and a word on their own packs opens those packs', async () => {
+  const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar, Palmolein.' })); const tips = x.p.getByRole('region', { name: 'Label tips' })
+  await tips.getByText('Palmolein? It is a palm oil.').waitFor(); await tips.getByRole('button', { name: 'Next tip' }).click(); await tips.getByText('2 of 7').waitFor()
+  for (let i = 0; i < 6; i++) await tips.getByRole('button', { name: 'Next tip' }).click()
+  await tips.getByText('1 of 7').waitFor(); await tips.getByRole('button', { name: 'See the packs' }).click(); await x.p.getByRole('heading', { name: 'Palmolein' }).waitFor(); await x.close()
+})
+test('small print puts the front beside the back, and waits for words nobody compared', async () => {
+  const x = await phone(), pack = { front: 'Oat Star*', text: 'Ingredients: Sugar, Maida. *Oat Star is only a brand name.' }
+  await kitchen(x, one({ ...pack, name: 'Oat bar', checked: false }, [{ id: 'k', name: 'Tara', avoids: ['Peanuts'] }])); await x.tab('Small print'); await x.p.getByText('1 pack is not here yet').waitFor(); assert.equal(await x.p.getByText('The front says').count(), 0)
+  await x.close(); const y = await phone(); await kitchen(y, one({ ...pack, name: 'Oat bar' })); await y.tab('Small print'); await y.p.locator('.printv .hit', { hasText: 'only a brand name' }).click(); await y.still(); await y.p.locator('main[data-view=result]').waitFor(); await y.p.locator('main').getByText('Oat bar').first().waitFor(); await y.close()
 })

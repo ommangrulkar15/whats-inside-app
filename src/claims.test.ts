@@ -58,3 +58,4 @@ test('a food named only as a flavour is not called contained', () => {
   assert.equal(asFlavour('Ingredients: Sugar, Flavour (Badam). Contains tree nuts.', 'Tree nuts'), false)
   assert.equal(asFlavour('Ingredients: Milk Solids. Contains milk.', 'Milk'), false)
 })
+test('every small sign can be looked up, # too', () => { for (const s of ['*', '^', '†', '‡', '#']) assert.equal(pairs(`Munzo Gold${s}`, `Sugar, Salt. ${s}Gold is only a brand name.`)[0]?.kind, 'star', s) })

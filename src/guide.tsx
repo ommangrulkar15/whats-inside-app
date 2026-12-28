@@ -9,10 +9,11 @@ const STEPS: Step[] = [
   { at: '.tabs .fab', title: 'Scan', text: 'Start here. Photograph the back of a pack. Add the front and the date too, if you like.' },
   { at: '.beginrest > .two', title: 'No good light?', text: 'Use the barcode, or type the words yourself.' },
   { at: '.ways', title: 'Ways to check', text: 'A photo, the barcode, typing, or a check for a guest. Tap one to choose it.' },
-  { at: '.tabs button:nth-child(4)', title: 'People', text: 'Add who eats at home and what they avoid. Then every pack is checked for each of them.' },
+  { at: '.whofor, .beginrest .ask.first, .beginrest .for', title: 'People', text: 'Add who eats at home and what they avoid. Then every pack is checked for each of them.' },
   { at: '.tabs button:nth-child(2)', title: 'My food', text: 'All your packs, the nearest date first. What you eat adds up here too.' },
   { at: '.home [aria-label="History"]', title: 'History', text: 'What came home, what was eaten, and what was thrown away.' },
-  { at: '.tabs button:nth-child(5)', title: 'Settings', text: 'Larger text, a dark theme, a copy of your data, and this guide again.' },
+  { at: '.tabs button:nth-child(4)', title: 'Small print', text: 'What the front says beside what the back says, for all your packs.' },
+  { at: '.tabs button:nth-child(5)', title: 'Settings', text: 'The people at home, larger text, a dark theme, a copy of your data, and this guide again.' },
 ]
 type Box = { x: number; y: number; w: number; h: number; H: number }
 export function Guide({ close }: { close: () => void }) {

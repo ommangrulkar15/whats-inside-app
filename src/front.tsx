@@ -3,6 +3,8 @@ import { motion } from 'motion/react'
 import { Camera, ChevronRight, FlaskConical, Pencil } from 'lucide-react'
 import { DAY, canDay, pairs, reason, samePack, serving, spoons, stars, sugarNames, type Pair, type Star } from './claims.ts'
 import { salt, tidy } from './engine.ts'
+import { claims, type Claim } from './promises.ts'
+import { Quick } from './quick.tsx'
 import type { Pack } from './data.ts'
 import { useStore } from './store.tsx'
 import { Choose } from './camera.tsx'
@@ -38,14 +40,15 @@ function Sign({ p, x, find }: { p: Pack; x: Star; find: () => void }) {
   return <section className="sides"><h2>{x.note ? `The ${x.sign} leads to a note` : `There is a ${x.sign} on this pack`}</h2><q>{found}</q>
     {x.note ? <><small>The note says</small><q>{x.note}</q></> : <><p>A {x.sign === '*' ? 'star' : 'sign like this'} leads to a small note, often on the back. The note can change what these words mean.</p><p><b>Turn the pack and look for the same {x.sign}</b></p><Btn onClick={find}><Camera /> Photograph the note</Btn><Btn kind="edge" onClick={() => setOff(true)}>I can’t find it</Btn></>}</section>
 }
-/** Asks for the front only when the back gives a reason, and puts both sides together. */
+const cannot = (c: Claim) => /cannot check this|prints a condition/.test(c.note)
+/** Puts the front and the back together, and asks for the front when it is missing. */
 export function FrontBack({ p }: { p: Pack }) {
   const { s, d } = useStore(), { sheet, close, say } = useNav(), [later, setLater] = useState(false), [busy, setBusy] = useState<number | null>(null), [ask, setAsk] = useState<Partial<Pack> | null>(null), file = useRef<HTMLInputElement>(null), side = useRef<'front' | 'other'>('front'), stop = useRef<AbortController>(null), now = useRef(p); now.current = p
   // someone may correct the words, or delete the pack, while a photo is being read
   useEffect(() => () => stop.current?.abort(), [])
   if (p.source !== 'photo' && p.source !== 'sample') return null
   const sign = stars(p.text)[0], signed = sign && <Sign key={sign.claim + sign.sign} p={p} x={sign} find={() => take('other')} />, why = reason(p.text), both = p.front ? pairs(p.front, p.text) : [], open = (cam: boolean) => { const x = file.current!; x.value = ''; if (cam) x.setAttribute('capture', 'environment'); else x.removeAttribute('capture'); close(); x.click() }, take = (x: 'front' | 'other') => { side.current = x; sheet(x === 'front' ? 'Front of the pack' : 'Another side', <Choose take={() => open(true)} files={() => open(false)} done={(f) => { close(); void add(f) }} />) }
-  const keep = (more: Partial<Pack>) => { const q = { ...now.current, ...more }; d({ t: 'pack', pack: { ...q, same: true } }); setAsk(null); if (!pairs(q.front!, q.text).length) say('We found nothing to put side by side in the parts we read') }
+  const keep = (more: Partial<Pack>) => { const q = { ...now.current, ...more }; d({ t: 'pack', pack: { ...q, same: true } }); setAsk(null); if (!pairs(q.front!, q.text).length && !claims(q.front!, q.text, q.nut, q.unit).length) say('We found nothing to put side by side in the parts we read') }
   const add = async (f?: File) => {
     if (!f) return
     setBusy(0)
@@ -63,15 +66,21 @@ export function FrontBack({ p }: { p: Pack }) {
   const odd = !ask && !!p.front && p.source === 'photo' && !p.says && !p.same && !samePack(p.front, `${p.text} ${p.name}`)
   if (odd) return <section className="sides"><h2>Are these the same pack?</h2><p>We did not find a word that is on both sides.</p><div className="two"><Btn onClick={() => d({ t: 'pack', pack: { ...p, same: true } })}>Yes</Btn><Btn kind="edge" onClick={() => { d({ t: 'pack', pack: { ...p, front: undefined, zoom: undefined, img: p.back ?? p.img, back: undefined } }); say('We left the front out') }}>No</Btn></div></section>
   if (ask) return <section className="sides"><h2>Are these the same pack?</h2><p>We did not find a word that is on both sides.</p><div className="two"><Btn onClick={() => keep(ask)}>Yes</Btn><Btn kind="edge" onClick={() => setAsk(null)}>No</Btn></div></section>
+  // a star keeps its own place, with the lens that follows it. Everything else goes into the 10-second answer
+  const starry = new Set(both.filter((x) => x.kind === 'star' || x.kind === 'lost').map((x) => x.front)), quiet = (x: Pair) => x.kind === 'flavour' && !!x.avoid && s.people.some((h) => h.avoids.includes(x.avoid!))
+  const plain = both.filter((x) => !starry.has(x.front)).map((x): Claim => ({ about: x.kind, front: x.front, back: x.back, note: quiet(x) ? '' : x.note, look: x.kind !== 'amount' }))
+  // a promise about the body cannot be checked, so what can be checked comes first
+  const all = p.front ? claims(p.front, p.text, p.nut, p.unit) : [], rows = [...all.filter((c) => !cannot(c)), ...plain, ...all.filter(cannot)]
   // the front already shows its own star, so the pack is not told about it twice
   const star = both.some((x) => x.kind === 'star' || x.kind === 'lost') ? null : signed
-  if (both.length) {
+  if (both.length || rows.length) {
     const foods = both.some((x) => x.kind === 'flavour' || x.kind === 'amount')
-    return <>{star}<section className="sides">{input}<h2>Front and back</h2>{[...new Set(both.map((x) => x.front))].map((w) => <Two key={w} p={p} all={both.filter((x) => x.front === w)} quiet={(x) => x.kind === 'flavour' && !!x.avoid && s.people.some((h) => h.avoids.includes(x.avoid!))} />)}
+    return <>{star}{input}<Quick key={p.id} rows={rows} picture="off" onPicture={() => {}} /><section className="sides">{starry.size > 0 && <h2>Follow the small sign</h2>}{[...starry].map((w) => <Two key={w} p={p} all={both.filter((x) => x.front === w)} quiet={quiet} />)}
       {both.some((x) => x.kind === 'lost') && <Btn kind="edge" onClick={() => take('other')}><Camera /> Photograph another side</Btn>}
-      {foods && <p className="fine"><b>This is not an allergy check.</b></p>}<button type="button" className="fix" onClick={type}><Pencil />Not right? Fix the words</button></section></>
+      {foods && !rows.length && <p className="fine"><b>This is not an allergy check.</b></p>}<button type="button" className="fix" onClick={type}><Pencil />Not right? Fix the words</button></section></>
   }
-  if (!why || later || p.front) return <>{star}{input}</>
+  if (later || p.front) return <>{star}{input}</>
+  if (!why) return <>{star}<section className="sides ask-front">{input}<h2>What does the front promise?</h2><p>Photograph it, and see both sides together.</p><div className="two"><Btn onClick={() => (p.says ? keep({ front: p.says }) : take('front'))}>{p.says ? 'Turn it to the front' : <><Camera /> Photograph it</>}</Btn><Btn kind="edge" onClick={() => setLater(true)}>Not now</Btn></div></section></>
   return <>{star}<section className="sides ask-front">{input}<small>The back prints</small><q>{why}</q><h2>See what the front says?</h2><div className="two"><Btn onClick={() => (p.says ? keep({ front: p.says }) : take('front'))}>{p.says ? 'Turn it to the front' : <><Camera /> Photograph it</>}</Btn><Btn kind="edge" onClick={() => setLater(true)}>Not now</Btn></div>{!p.says && <button type="button" className="fix" onClick={type}><Pencil />Type the words instead</button>}</section></>
 }
 

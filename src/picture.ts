@@ -1,0 +1,115 @@
+// The front shows a food. Is it in the ingredients, only a flavour, or not found? The photo is sent only after a clear yes.
+import { listOf } from './claims.ts'
+import { HEAD, check } from './engine.ts'
+import type { Claim } from './promises.ts'
+
+/** The address of our Cloudflare helper, such as https://name.workers.dev, no / at the end. Empty: the app never asks and never sends. */
+export const HELPER = ''
+export const hasPicture = () => !!HELPER
+const WAIT = 12_000, SIDE = 768
+
+/** The answer comes from outside, so only short plain names get through. */
+const tidy = (foods: unknown): string[] => [...new Set((Array.isArray(foods) ? foods : []).filter((f) => typeof f === 'string').map((f: string) => f.toLowerCase().trim()))].filter((f) => f.length <= 24 && /^[a-z]+(?: [a-z]+)*$/.test(f)).slice(0, 6)
+
+/** Drawn again on a canvas, so the place and time a camera saves in a photo are gone. At this size a JPEG stays far under 600 KB. */
+async function small(photo: Blob): Promise<Blob> {
+  const url = URL.createObjectURL(photo), i = new Image()
+  try {
+    await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = url })
+    const k = Math.min(1, SIDE / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height)
+    return await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/jpeg', 0.85))
+  } finally { URL.revokeObjectURL(url) }
+}
+
+/** Sends one small JPEG. Every failure is one of three words: 'used up', 'busy' or 'offline'. */
+export async function send(helper: string, jpeg: Blob, signal?: AbortSignal): Promise<string[]> {
+  const stop = new AbortController(), end = () => stop.abort(); let why = 'offline'
+  const timer = setTimeout(() => { why = 'busy'; end() }, WAIT)
+  signal?.addEventListener('abort', end); if (signal?.aborted) end()
+  try {
+    const r = await fetch(`${helper}/look`, { method: 'POST', body: jpeg, headers: { 'content-type': 'image/jpeg' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: stop.signal })
+    const a = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null }) as { foods?: unknown; error?: unknown } | null
+    if (r.ok && Array.isArray(a?.foods)) return tidy(a.foods)
+    why = a?.error === 'used up' ? 'used up' : 'busy'
+  } catch { /* why already says it */
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', end) }
+  throw new Error(why)
+}
+/** Which foods does the picture on the front show? Call this only after the person said yes. */
+export async function askPicture(front: Blob, signal?: AbortSignal): Promise<string[]> {
+  if (!HELPER) throw new Error('offline')
+  return send(HELPER, await small(front).catch(() => { throw new Error('busy') }), signal)
+}
+
+// ---------- the picture and the list ----------
+/** The product itself, and words too wide to look up. A chips pack that shows chips suggests nothing. */
+const PRODUCT = /(?:^| )(?:chips?|crisps?|fries|wafers?|nachos?|snacks?|namkeen|bhujia|sev|mixture|popcorn|biscuits?|cookies?|crackers?|rusks?|noodles?|pasta|macaroni|spaghetti|vermicelli|breads?|buns?|toasts?|rotis?|chapatis?|parathas?|naans?|pizzas?|burgers?|sandwich(?:es)?|samosas?|chocolates?|cand(?:y|ies)|toffees?|lollipops?|gums?|sweets?|juices?|drinks?|shakes?|milkshakes?|smoothies?|lassi|sodas?|cola|water|ice|curd|dahi|yogh?urts?|raita|ice ?creams?|kulfi|cakes?|cupcakes?|muffins?|pastr(?:y|ies)|donuts?|doughnuts?|brownies?|pies?|puddings?|desserts?|jams?|jell(?:y|ies)|sauces?|ketchup|chutneys?|pickles?|spreads?|syrups?|soups?|curr(?:y|ies)|salads?|dosas?|idlis?|upma|poha|biryani|cereals?|cornflakes|corn flakes|flakes|granola|muesli|bars?|masala|seasonings?|spices?|herbs?|fruits?|vegetables?|berr(?:y|ies)|nuts?|dry fruits?|food)$/
+/** One food, every way it is printed in India. shortcut: a word list of our own, add to it when a test pack shows a gap. */
+const SAME = `badam|almonds?
+kesar(?! mango)|saffron|zafran
+kaju|cashews?(?: ?nuts?)?
+pista|pistachios?
+elaichi|elachi|cardamoms?
+akhrot|walnuts?
+kishmish|raisins?|sultanas?
+pea ?nuts?|ground ?nuts?|moong?phali
+tomato(?:es)?|tamatar
+potato(?:es)?|aloo
+sweet ?corn|corn|maize|makka|makai
+(?<!(?:kali|shimla) )mirchi?|(?:red|green|hot) peppers?|chill?i(?:e?s)?|chill?(?:y|ies)
+(?<!(?:chill?i|bell|sweet|red|green|hot) )peppers?|pepper ?corns?|kali mirch
+capsicums?|bell peppers?|shimla mirch
+wheat|atta|maida|suji|sooji|rava|semolina
+(?<!(?:coconut|soya?|almond|oat|rice|cashew) )milk|doodh|dairy|whey
+oranges?|santra
+mango(?:e?s)?|aam|alphonso
+strawberr(?:y|ies)
+honey|shahad
+(?<!(?:peanut|cocoa|shea|nut|almond) )butter|makhan
+cheeses?|cheddar|mozzarella|parmesan
+cocoa|cacao|chocolates?
+coconuts?|nariyal|copra
+lemons?|limes?|nimbu
+garlic|lahsun|lehsun
+onions?|pyaa?z
+coriander|cilantro|dhaniy?a
+gingers?|adrak
+turmeric|haldi
+cumin|jeera
+mint|pudina
+chick ?peas?|chana|besan|gram flour|bengal gram
+lentils?|dal|moong|masoor|urad
+bananas?|kela`.split('\n')
+/** "Wheatflour", "wholewheat": packs and photo reading often lose a space. */
+const whole = (w: string) => `(?<![a-z])(?:whole|skimmed|toned|refined|roasted|dried|fresh)?(?:${w})(?:flour|powder|solids?|oil|starch|paste|pulp|juice)?(?![a-z])`
+/** The words to look for. "Mango slices" and "red chilli" are looked up as the food alone. */
+function wordsFor(food: string): string {
+  const f = food.replace(/^(?:(?:red|green)(?! pepper)|fresh|ripe|raw|dried|sliced|roasted|whole) /, '').replace(/ (?:beans?|slices?|pieces?|lea(?:f|ves)|seeds?|pods?|ears?|sticks?)$/, '')
+  // the last word is the food: "orange tomato" is a tomato
+  const known = SAME.filter((w) => new RegExp(whole(w)).test(f)), last = known.find((w) => new RegExp(`${whole(w)}$`).test(f)) ?? known[0]
+  if (last) return last
+  const one = f.replace(/ies$/, 'y').replace(/(?<=[^s])s$/, '')
+  return one.endsWith('y') ? `${one.slice(0, -1)}(?:y|ies)` : `${one}(?:e?s)?`
+}
+const EDGE = '[^\\s,;:.&()[\\]{}]', W = `(?<!${EDGE})(?!and\\b)(?:${EDGE}|\\.(?=\\d))+(?!${EDGE})`
+// a bracket belongs to the flavour only right after it: "Flavour (Mango)" does, "Cheese Flavour Seasoning (Cheese Powder)" does not. "Mango flavoured milk" holds milk
+const FLAVOUR = new RegExp(`(?:${W} ){0,4}(?:\\bflavou?red\\b|\\bflavou?r(?:s|ings?)?\\b(?:(?: ?(?:substances?|agents?|compounds?))? ?[([][^)\\]]*[)\\]]|(?: ${W}){0,3}))`, 'gi')
+
+/** Each food in the picture beside the printed ingredients. An empty list means there was nothing to compare. */
+export function pictured(foods: string[], text: string): Claim[] {
+  const list = text.search(HEAD) < 0 ? '' : listOf(text).replace(HEAD, ''), flavours = list.match(FLAVOUR) ?? [], plain = list.replace(FLAVOUR, ', '), seen = new Set<string>(), out: Claim[] = []
+  if (!/\p{L}{3}/u.test(list)) return out
+  for (const food of tidy(foods)) {
+    const words = wordsFor(food); if (PRODUCT.test(food) || seen.has(words)) continue
+    seen.add(words)
+    const front = `A picture of ${food}`, is = new RegExp(whole(words), 'i')
+    const found = [...plain.matchAll(new RegExp(`(?:${W} ){0,3}${whole(words)}(?: ${W}){0,2}(?: ?[([][^()[\\],]{1,24}[)\\]]){0,2}`, 'gi'))].map((m) => m[0].trim()), hit = found.find((p) => p.includes('%')) ?? found[0], only = flavours.find((p) => is.test(p))
+    if (hit) { out.push({ about: 'picture', front, back: hit, note: 'It is in the ingredients list', look: false }); continue }
+    if (only) { out.push({ about: 'picture', front, back: only.trim(), note: 'It is listed as a flavour', look: true }); continue }
+    // probably printed, but misread or in Hindi: then "not found" would say more than we know
+    const maybe = check(list, food); if (maybe && (maybe.kind === 'unsure' || /[^\x00-\x7f]/.test(maybe.word))) continue
+    out.push({ about: 'picture', front, back: '', note: `We did not find ${food} in the part of the list we read`, look: true })
+  }
+  return out
+}

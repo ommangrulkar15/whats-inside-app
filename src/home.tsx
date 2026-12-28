@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Camera, Check, ChevronDown, ChevronRight, CircleAlert, History, Pencil, Plus, ScanBarcode, Search as Mag, TriangleAlert, Users } from 'lucide-react'
-import { foundWords, todayIso } from './engine.ts'
-import { KINDS, isSample, kindOf, type Pack, type Person } from './data.ts'
+import { todayIso } from './engine.ts'
+import { isSample, kindOf, type Pack, type Person } from './data.ts'
 import { byDate, damaged, left, useStore } from './store.tsx'
 import { Btn, Img, Lens, MarkIcon, Round, buzz, lift, mustCompare, useNav } from './ui.tsx'
 import { avoidsOf, fact, spring, when } from './screens.tsx'
 import { Install, Update } from './install.tsx'
 import { Pack3D, useLean } from './alive.tsx'
 import { Line } from './sheets.tsx'
+import { Tips } from './tips.tsx'
 import { wasCut } from './read.ts'
 
 const cut = wasCut()
@@ -23,56 +24,40 @@ const WAYS: Record<Way, { tab: string; title: string; note: string; act: string;
 const names = (l: Person[]) => (l.length < 3 ? l.map((p) => p.name).join(' and ') : `${l[0].name} and ${l.length - 1} more`)
 
 export function Home() {
-  const { s, d } = useStore(), { go, say, sheet, close } = useNav(), [who, setWho] = useState(''), [way, setWay] = useState<Way>('scan'), [sort, setSort] = useState<'first' | 'new'>('first'), [dir, setDir] = useState(1), t = todayIso()
+  const { s, d } = useStore(), { go, say, sheet, close } = useNav(), [who, setWho] = useState(''), [way, setWay] = useState<Way>('scan'), [dir, setDir] = useState(1), t = todayIso()
   if (!s.packs.length) return <FirstHome cut={cut} />
-  const people = who ? s.people.filter((p) => p.id === who) : s.people, all = [...s.packs].sort(byDate).sort((a, b) => +!!a.text.trim() - +!!b.text.trim()), sample = s.packs.some(isSample) || s.people.some(isSample)
-  const shown = (sort === 'new' ? [...s.packs].sort((a, b) => b.added.localeCompare(a.added)) : all), old = all.find((p) => (left(p) ?? 0) < 0 && s.kept?.[p.id] !== t), n = old && -left(old)!
-  const words = foundWords(s.packs, avoidsOf(s.people)), w = WAYS[way], keys = Object.keys(WAYS) as Way[], turn = (k: Way) => { if (k === way) return; buzz(); setDir(keys.indexOf(k) > keys.indexOf(way) ? 1 : -1); setWay(k) }, start = () => (way === 'guest' ? go('guest') : way === 'scan' ? go('scan') : go('scan', { ask: way }))
-  const pick = () => sheet('Who are you checking for?', <>{[{ id: '', name: 'Everyone', avoids: avoidsOf(s.people) } as Person, ...s.people].map((p) => <Line key={p.id} icon={<em className="ini">{p.id ? p.name[0] : <Users />}</em>} title={p.name} note={p.id ? (p.avoids.length ? `Avoids ${p.avoids.join(', ').toLowerCase()}` : 'Avoids nothing yet') : 'Every pack, for all of you'} end={who === p.id ? <Check /> : undefined} onClick={() => { buzz(); setWho(p.id); close() }} />)}<Btn kind="edge" onClick={() => go('person')}><Plus /> Add a person</Btn></>)
-  return <div className="home">{sample && <div className="trybar"><span><b>Sample kitchen</b> These packs and people are made up.</span><button type="button" onClick={() => { buzz(); d({ t: 'sample' }) }}>Clear it</button></div>}<header className="deck"><div className="htop"><button type="button" className="whofor" onClick={() => (s.people.length ? pick() : go('person'))}><small>Checking for</small><b>{s.people.length ? (who ? people[0]?.name : names(s.people)) : 'Add a person'}<ChevronDown /></b></button><Round label="History" onClick={() => go('history')}><History /></Round></div>
-      <nav className="ways" aria-label="Ways to check a pack">{keys.map((k) => <button type="button" key={k} aria-pressed={way === k} onClick={() => turn(k)}>{way === k && <motion.u layoutId="way" transition={{ type: 'spring', stiffness: 380, damping: 30 }} />}<motion.i aria-hidden animate={way === k ? { y: -6, scale: 1.16, rotate: -5 } : { y: 0, scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 13 }}>{WAYS[k].pic}</motion.i><span>{WAYS[k].tab}</span></button>)}</nav>
-      <div className="panel2"><u className="flash" key={`f-${way}`} aria-hidden /><AnimatePresence mode="popLayout" initial={false} custom={dir}><motion.section key={way} className="ask2" custom={dir} variants={{ in: (x: number) => ({ x: x * 90, opacity: 0 }), on: { x: 0, opacity: 1 }, out: (x: number) => ({ x: x * -70, opacity: 0, transition: { duration: 0.14 } }) }} initial="in" animate="on" exit="out" transition={{ type: 'spring', stiffness: 330, damping: 30 }} drag="x" dragSnapToOrigin dragElastic={0.25} dragConstraints={{ left: 0, right: 0 }} onDragEnd={(_, i) => { const to = keys[keys.indexOf(way) + (i.offset.x < 0 ? 1 : -1)]; if (Math.abs(i.offset.x) > 60 && to) turn(to) }}><div className="askrow"><div><h1>{w.title}</h1><p>{w.note}</p></div><div className="bigpic" data-way={way} aria-hidden>{w.pic}</div></div><Btn kind="lime" onClick={start}>{w.icon} {w.act}</Btn></motion.section></AnimatePresence>
-        <div className="findrow"><Hints words={words.map((x) => x.word).slice(0, 6)} /></div>
-        {words.length > 0 && <section className="hiding"><h2><small>Hiding in your</small>small print</h2><div className="tiles">{words.slice(0, 8).map((x, k) => <motion.button type="button" key={x.word} whileTap={{ scale: 0.95 }} initial={{ x: 60, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ ...spring, delay: 0.08 + Math.min(k, 4) * 0.05 }} onClick={() => { buzz(); go('word', { w: x.word }) }}><b data-long={x.word.length > 10 || undefined}>{x.word}</b><small>on {x.on.length} {x.on.length === 1 ? 'pack' : 'packs'}</small><span>{x.on.slice(0, 2).map((o) => <Img key={o.id} p={s.packs.find((p) => p.id === o.id)!} />)}</span></motion.button>)}</div></section>}</div></header>
+  const people = who ? s.people.filter((p) => p.id === who) : s.people, shown = [...s.packs].sort(byDate).sort((a, b) => +!!a.text.trim() - +!!b.text.trim()), sample = s.packs.some(isSample) || s.people.some(isSample)
+  const old = shown.find((p) => (left(p) ?? 0) < 0 && s.kept?.[p.id] !== t), n = old && -left(old)!, todo = s.packs.filter((p) => mustCompare(p, s.people))
+  const w = WAYS[way], keys = Object.keys(WAYS) as Way[], turn = (k: Way) => { if (k === way) return; buzz(); setDir(keys.indexOf(k) > keys.indexOf(way) ? 1 : -1); setWay(k) }, start = () => (way === 'guest' ? go('guest') : way === 'scan' ? go('scan') : go('scan', { ask: way }))
+  const choose = (id: string) => { buzz(); setWho(id); close() }
+  const pick = () => sheet('Who are you checking for?', <><Line icon={<em className="ini"><Users /></em>} title="Everyone" note="Every pack, for all of you" end={!who ? <Check /> : undefined} onClick={() => choose('')} />{s.people.map((p) => <Line key={p.id} icon={<em className="ini">{p.name[0]}</em>} title={p.name} note={p.avoids.length ? `Avoids ${p.avoids.join(', ').toLowerCase()}` : 'Avoids nothing yet'} end={who === p.id ? <Check /> : undefined} onClick={() => choose(p.id)} />)}
+    <div className="two adds"><Btn kind="edge" onClick={() => go('person')}><Plus /> Add a person</Btn><Btn kind="edge" onClick={() => go('guest')}><Plus /> Add a guest</Btn></div></>)
+  return <div className="home">{sample && <div className="trybar"><span><b>Sample kitchen</b> These packs and people are made up.</span><button type="button" onClick={() => { buzz(); d({ t: 'sample' }) }}>Clear it</button></div>}<header className="deck">
+      <div className="htop"><button type="button" className="whofor" onClick={() => (s.people.length ? pick() : go('person'))}><small>Checking for</small><b>{s.people.length ? (who ? people[0]?.name : names(s.people)) : 'Add a person'}<ChevronDown /></b></button><Round label="History" onClick={() => go('history')}><History /></Round></div>
+      <nav className="ways" aria-label="Ways to check a pack"><div>{keys.map((k, i) => { const c = keys.indexOf(way); return <button type="button" key={k} aria-pressed={i === c} data-side={i < c ? 'left' : i > c ? 'right' : undefined} style={{ '--i': i, zIndex: 9 - Math.abs(i - c) } as CSSProperties} onClick={() => turn(k)}><i aria-hidden /><motion.span aria-hidden initial={false} animate={{ scale: i === c ? 1.12 : 1 }} transition={{ type: 'spring', stiffness: 420, damping: 16 }}>{WAYS[k].pic}</motion.span><b>{WAYS[k].tab}</b></button> })}</div></nav>
+      <AnimatePresence mode="popLayout" initial={false} custom={dir}><motion.section key={way} className="askrow" custom={dir} variants={{ in: (x: number) => ({ x: x * 90, opacity: 0 }), on: { x: 0, opacity: 1 }, out: (x: number) => ({ x: x * -70, opacity: 0, transition: { duration: 0.14 } }) }} initial="in" animate="on" exit="out" transition={{ type: 'spring', stiffness: 330, damping: 30 }}><div><h1>{w.title}</h1><p>{w.note}</p></div><div className="bigpic" data-way={way} aria-hidden>{w.pic}</div></motion.section></AnimatePresence>
+      <Btn kind="lime" onClick={start}>{w.icon} {w.act}</Btn></header>
     {damaged() && <p className="note bad" role="alert"><b>We could not open what was saved here before.</b> People and what they avoid may be missing. Settings has the old data.</p>}
     {cut && <p className="note warn" role="status">The app closed while it was reading a photo, and that pack was not saved. We now read in a lighter way. Please scan it again.</p>}
-    <div className="pad slim"><Update /></div>
+    <div className="pad slim first"><Update />{todo.length > 0 && <Line icon={<TriangleAlert />} title={todo.length === 1 ? '1 pack to compare' : `${todo.length} packs to compare`} note="Look at the pack and the words we read" onClick={() => go('result', { id: todo[0].id })} />}</div>
+    <div className="shead"><h2>Use these first</h2><button type="button" onClick={() => go('food', { tab: 'all' })}>See all {s.packs.length}</button></div>
+    <Big packs={shown} people={people} />
     <div className="pad"><AnimatePresence mode="popLayout" initial={false}>{old && <motion.section key={old.id} className="ask" exit={{ x: 160, opacity: 0 }}><Img p={old} /><div><small className="warn">{n === 1 ? '1 day' : `${n} days`} past its date</small><h2>Is this {old.name.toLowerCase()} still here?</h2><div className="two"><Btn onClick={() => d({ t: 'gone', id: old.id, label: `${old.name} taken off your shelf`, why: 'gone' })}>It is gone</Btn><Btn kind="edge" onClick={() => { d({ t: 'set', patch: { kept: { ...s.kept, [old.id]: t } } }); say('We will ask again tomorrow') }}>Still here</Btn></div></div></motion.section>}</AnimatePresence></div>
-    <div className="shead"><h2>On your shelf</h2><button type="button" onClick={() => go('food', { tab: 'all' })}>See all {s.packs.length}</button></div>
-    <div className="pad slim"><Pills on={sort} set={setSort} of={[['first', 'Use first'], ['new', 'Just added']]} label="Order" /></div>
-    <Big key={sort} packs={shown} people={people} />
-    <Kinds packs={s.packs} />
+    <Tips packs={s.packs} avoids={avoidsOf(s.people)} />
+    <div className="pad slim"><button type="button" className="searchbar plain" onClick={() => go('search')}><Mag />Find a pack</button></div>
     <Install home /></div>
 }
 /** Two choices in one track. */
 export function Pills<T extends string>({ of, on, set, label }: { of: [T, string][]; on: T; set: (v: T) => void; label: string }) {
   return <div className="pills" role="group" aria-label={label}>{of.map(([v, l]) => <button type="button" key={v} aria-pressed={on === v} onClick={() => { buzz(); set(v) }}>{on === v && <motion.i layoutId={`pills-${label}`} transition={{ type: 'spring', stiffness: 480, damping: 36 }} />}<span>{l}</span></button>)}</div>
 }
-/** Large picture cards. The date is on the picture, and what matters to these people is under it. */
+/** Large picture cards. The date and what matters to these people are under the picture. */
 function Big({ packs, people }: { packs: Pack[]; people: Person[] }) {
   const { go } = useNav(), box = useRef<HTMLDivElement>(null), rotate = useLean(box)
   return <div className="shelf big" ref={box}>{packs.map((p, k) => { const [say, tone] = fact(p, people), n = left(p); return <motion.button type="button" key={p.id} whileTap={{ scale: 0.96 }} initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: Math.min(k, 4) * 0.05 }} onClick={(e) => { lift.box = e.currentTarget.querySelector('i')!.getBoundingClientRect(); lift.at = performance.now(); buzz(); go('result', { id: p.id }) }}>
-    <i data-kind={kindOf(p)}><motion.span style={{ rotate, transformOrigin: '50% 100%' }}><Img p={p} /></motion.span>{p.mark && <u className="mark"><MarkIcon mark={p.mark} /></u>}{tone !== 'plain' && <u className={`sign ${tone}`}>{tone === 'bad' ? <CircleAlert /> : <TriangleAlert />}</u>}<strong>{!p.text.trim() ? <><small>not</small>read yet</> : n === undefined ? <><small>no date</small>yet</> : n === 0 ? <><small>use it</small>today</> : <><small>{Math.abs(n)} {Math.abs(n) === 1 ? 'day' : 'days'}</small>{n < 0 ? 'past' : 'left'}</>}</strong></i>
-    <b>{p.name}</b><small className={tone === 'plain' ? '' : tone}>{say}</small><small className="sr">{when(p)}</small></motion.button> })}</div>
+    <i data-kind={kindOf(p)}><motion.span style={{ rotate, transformOrigin: '50% 100%' }}><Img p={p} /></motion.span>{p.mark && <u className="mark"><MarkIcon mark={p.mark} /></u>}{tone !== 'plain' && <u className={`sign ${tone}`}>{tone === 'bad' ? <CircleAlert /> : <TriangleAlert />}</u>}</i>
+    <b>{p.name}</b><strong data-late={(n !== undefined && n < 0) || undefined}>{!p.text.trim() ? 'not read yet' : n === undefined ? 'no date yet' : n === 0 ? 'use it today' : `${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'} ${n < 0 ? 'past' : 'left'}`}</strong><small className={tone === 'plain' ? '' : tone}>{say}</small><small className="sr">{when(p)}</small></motion.button> })}</div>
 }
-/** Everything at home by kind of food, once there is something to sort. */
-function Kinds({ packs }: { packs: Pack[] }) {
-  const { go } = useNav(), kinds = KINDS.map((k) => [k, packs.filter((p) => kindOf(p) === k)] as const).filter(([, l]) => l.length); if (kinds.length < 3) return null
-  return <><div className="shead"><h2>What’s in the kitchen?</h2></div><div className="kindrow">{kinds.map(([k, l]) => <motion.button type="button" key={k} whileTap={{ scale: 0.92 }} onClick={() => { buzz(); go('search', { kinds: '1', kind: k }) }}><i data-kind={k}><Img p={l.find((p) => p.img) ?? l[0]} /><em>{l.length}</em></i><b>{k}</b></motion.button>)}</div></>
-}
-/** The search box suggests words that really are printed on the packs here. */
-function Hints({ words }: { words: string[] }) {
-  const { go } = useNav(), [i, set] = useState(0), of = words.length ? words : ['milk']
-  useEffect(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const t = setInterval(() => set((n) => n + 1), 2800); return () => clearInterval(t) }, [])
-  return <button type="button" className="searchbar hints" aria-label="Find a pack on your shelf" onClick={() => go('search')}><Mag /><span>Find</span><span className="roll"><AnimatePresence mode="popLayout" initial={false}><motion.b key={i % of.length} initial={{ y: 18, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -18, opacity: 0 }} transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}>“{of[i % of.length].toLowerCase()}”</motion.b></AnimatePresence></span></button>
-}
-
-/** Work that is not finished waits in a bar above the menu, the way a cart does. Only for packs that matter to someone's allergy. */
-export function Todo() {
-  const { s } = useStore(), { go } = useNav(), l = s.packs.filter((p) => mustCompare(p, s.people)); if (!l.length) return null
-  return <motion.button type="button" className="todo" initial={{ y: 90, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 90, opacity: 0, transition: { duration: 0.13, ease: [0.4, 0, 1, 1] } }} transition={{ type: 'spring', stiffness: 420, damping: 32, delay: 0.25 }} whileTap={{ scale: 0.98 }} onClick={() => { buzz(); go('result', { id: l[0].id }) }}><i>{l.slice(0, 3).map((p) => <Img key={p.id} p={p} />)}</i><span><b>{l.length === 1 ? '1 pack to compare' : `${l.length} packs to compare`}</b><small>With the words we read</small></span><em>Compare<ChevronRight /></em></motion.button>
-}
-
 
 /** Before there is a pack: the one thing to do, shown on a pack you can turn over yourself. */
 function FirstHome({ cut }: { cut: boolean }) {

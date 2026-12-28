@@ -79,8 +79,8 @@ export function Guest() {
 }
 
 export function People() {
-  const { s } = useStore(), { go } = useNav()
-  return <div className="people"><header className="top account"><h1>{s.people.length ? s.people.length === 1 ? '1 person at home' : `${s.people.length} people at home` : 'People'}</h1><p>We check every pack for each of them.</p>{s.people.length > 0 && <span className="heads" aria-hidden>{s.people.slice(0, 5).map((p, k) => <em key={p.id} data-c={k % 5}>{p.name[0]}</em>)}</span>}</header><div className="pad stack">{!s.people.length && <div className="none"><Users /><h2>Nobody here yet</h2><p>Add yourself first. Then every pack is checked for what you avoid.</p></div>}
+  const { s } = useStore(), { go, back } = useNav()
+  return <div className="people"><header className="top account"><Round label="Back" onClick={back}><ArrowLeft /></Round><h1>{s.people.length ? s.people.length === 1 ? '1 person at home' : `${s.people.length} people at home` : 'People'}</h1><p>We check every pack for each of them.</p>{s.people.length > 0 && <span className="heads" aria-hidden>{s.people.slice(0, 5).map((p, k) => <em key={p.id} data-c={k % 5}>{p.name[0]}</em>)}</span>}</header><div className="pad stack">{!s.people.length && <div className="none"><Users /><h2>Nobody here yet</h2><p>Add yourself first. Then every pack is checked for what you avoid.</p></div>}
     {s.people.map((p, k) => { const n = s.packs.filter((x) => judge(x, [p]).rows[0].flag).length; return <motion.button type="button" key={p.id} className="line who" data-c={k % 5} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: Math.min(k, 6) * 0.05 }} whileTap={{ scale: 0.98 }} onClick={() => go('person', { id: p.id })}><em>{p.name[0]}</em><span><b>{p.name}</b><small>Eats {(EATS.find(([k]) => k === p.eats) ?? EATS[0])[1].toLowerCase()}{!p.avoids.length && ', avoids nothing yet'}</small>{p.avoids.length > 0 && <span className="tags"><span className="sr">Avoids </span>{p.avoids.slice(0, 5).map((a) => <mark key={a}>{a}</mark>)}{p.avoids.length > 5 && <mark>{p.avoids.length - 5} more</mark>}</span>}{s.packs.length > 0 && <small className={n ? 'warn' : ''}>{n === 1 ? '1 pack needs a look' : `${n || 'No'} packs need a look`}</small>}</span><ChevronRight className="go" /></motion.button> })}
     <Line icon={<Plus />} title="Add a person" note="And what they avoid" onClick={() => go('person')} />{s.packs.length > 0 && <Line icon={<Users />} title="A guest is visiting" note="Check your shelf for them. Nothing is saved" onClick={() => go('guest')} />}</div></div>
 }
@@ -352,6 +352,7 @@ export function Settings() {
     } catch { say('That file is not a copy from this app') }
   }
   return <div className="settings"><header className="top account"><h1>Settings</h1><p>Everything stays on this phone.</p></header><div className="pad stack">
+    <Line icon={<Users />} title="People at home" note={s.people.length ? s.people.map((p) => p.name).join(', ') : 'Add who eats here, and what they avoid'} onClick={() => go(s.people.length ? 'people' : 'person')} />
     <div className="box leaf"><h2>Text size</h2><Seg label="Text size" on={s.size} set={(size) => d({ t: 'set', patch: { size } })} of={[[1, 'Standard'], [1.15, 'Large'], [1.3, 'Largest']]} /></div>
     <div className="box"><Switch on={s.lookup !== false} set={(v) => d({ t: 'set', patch: { lookup: v ? undefined : false } })} label="Check barcodes by itself" note="Sends only the number, to a free public list" /></div>
     <div className="box" ref={btn}><h2>Theme</h2><Seg label="Theme" on={s.theme} set={theme} of={[['light', 'Light'], ['dark', 'Dark']]} /></div>

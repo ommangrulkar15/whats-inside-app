@@ -2,7 +2,7 @@ import type { Eaten, Log, Pack, Person } from './data.ts'
 import { addDays, eatRow, newRow, todayIso } from './engine.ts'
 
 /** The sample kitchen people can add to look around. One pack is left for them to compare. */
-export function sampleKitchen() { const k = samples(); return { ...k, packs: k.packs.map((p) => (p.id === 's-masala' ? { ...p, checked: false } : p)) } }
+export function sampleKitchen() { const k = samples(); return { ...k, packs: k.packs.map((p) => (p.id === 's-masala' ? { ...p, checked: false } : p.says ? { ...p, front: p.says, same: true } : p)) } }
 /** A made-up kitchen: two people, ten packs. None of the brands exist. */
 export function samples(): { packs: Pack[]; people: Person[]; eaten: Eaten[]; log: Log[] } {
   const t = todayIso(), d = (n: number) => addDays(t, n)

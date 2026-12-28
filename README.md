@@ -21,7 +21,8 @@ The website with the story and the demo: https://ommangrulkar15.github.io/whats-
 | `src/read.ts`, `reader*.ts`, `public/reader` | Photo to words, on the phone. PaddleOCR models (Apache-2.0), onnxruntime-web (MIT) |
 | `src/db.ts`, `saved.ts`, `store.tsx` | Saving on the phone, and refusing damaged data |
 | `src/phone.ts`, `sw.js`, `vite.config.ts` | Home screen, offline, what the page may load |
-| `src/screens.tsx`, `sheets.tsx`, `about.tsx`, `crop.tsx`, `front.tsx`, `camera.tsx`, `ui.tsx` | Screens |
+| `src/screens.tsx`, `sheets.tsx`, `about.tsx`, `crop.tsx`, `front.tsx`, `camera.tsx`, `print.tsx`, `tips.tsx`, `quick.tsx`, `ui.tsx` | Screens |
+| `src/promises.ts`, `picture.ts` | Puts claims on the front beside the back. The picture check is switched off |
 
 Rules that must not change: never say a pack is safe, never score it, never guess, allergies first,
 and nothing about a person leaves the phone.

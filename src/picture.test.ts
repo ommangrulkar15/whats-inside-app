@@ -1,0 +1,70 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { HELPER, askPicture, hasPicture, pictured, send } from './picture.ts'
+import { samples } from './sample.ts'
+
+const row = (food: string, list: string) => { const [c] = pictured([food], `Ingredients: ${list}`); return c && [c.back, c.look] }
+test('in the list as a food: the printed words, with the percentage', () => {
+  assert.deepEqual(pictured(['mango'], 'Ingredients: Water, Mango Pulp (12.5%), Sugar.'), [{ about: 'picture', front: 'A picture of mango', back: 'Mango Pulp (12.5%)', note: 'It is in the ingredients list', look: false }])
+  assert.deepEqual(row('wheat', 'Whole Wheat Flour (Atta) (88%), Yeast'), ['Whole Wheat Flour (Atta) (88%)', false])
+  assert.deepEqual(row('milk', 'Skimmed Milk Powder, Milk Solids 22%, Sugar'), ['Milk Solids 22%', false])
+  assert.deepEqual(row('mango', 'Sugar, Mango Pulp and Mango Flavour'), ['Mango Pulp', false])
+  assert.deepEqual(row('cheese', 'Corn, Cheese Flavour Seasoning (Milk Solids, Cheese Powder)'), ['Cheese Powder', false])
+  assert.deepEqual(row('milk', 'Strawberry Flavoured Milk (Toned Milk, Sugar)')?.[1], false)
+})
+test('only a flavour: that phrase', () => {
+  assert.deepEqual(pictured(['strawberry'], 'Ingredients: Sugar, Maida, Artificial Strawberry Flavour, Salt.'), [{ about: 'picture', front: 'A picture of strawberry', back: 'Artificial Strawberry Flavour', note: 'It is listed as a flavour', look: true }])
+  assert.deepEqual(row('almonds', 'Milk Solids (70%), Sugar, Flavour (Badam)'), ['Flavour (Badam)', true])
+  assert.deepEqual(row('orange', 'Water, Sugar, Nature Identical Flavouring Substances (Orange, Lemon)'), ['Nature Identical Flavouring Substances (Orange, Lemon)', true])
+  assert.deepEqual(row('strawberry', 'Strawberry Flavoured Milk (Toned Milk, Sugar)'), ['Strawberry Flavoured', true])
+  assert.deepEqual(row('butter', 'Milk Solids, Butter Flavour'), ['Butter Flavour', true])
+})
+test('not found, and only the list counts', () => {
+  assert.deepEqual(pictured(['mango'], 'Ingredients: Water, Sugar. Contains milk. Try our mango drink. Nutrition per 100 g'), [{ about: 'picture', front: 'A picture of mango', back: '', note: 'We did not find mango in the part of the list we read', look: true }])
+  assert.deepEqual(row('almond', 'Sugar, Maida. May contain traces of almonds.'), ['', true])
+  assert.deepEqual(row('butter', 'Sugar, Cocoa Butter, Peanut Butter'), ['', true])
+  assert.deepEqual(row('milk', 'Water, Coconut Milk'), ['', true])
+})
+test('no list, no answer', () => {
+  for (const t of ['', 'Net weight 70 g. Best before 6 months', 'Ingredients:', 'Mango drink']) assert.deepEqual(pictured(['mango'], t), [], t)
+  assert.deepEqual(pictured([], 'Ingredients: Sugar'), [])
+})
+test('misread or in Hindi: silent, never "not found"', () => {
+  assert.deepEqual(pictured(['almond'], 'Ingredients: Sugar, Almomd, Salt'), [])
+  assert.deepEqual(pictured(['almond'], 'Ingredients: Sugar, बादाम, Salt'), [])
+})
+test('names used in India', () => {
+  const pairs: [string, string][] = [['almond', 'Badam'], ['saffron', 'Kesar'], ['cashews', 'Kaju'], ['pistachio', 'Pista'], ['cardamom', 'Elaichi Powder'], ['corn', 'Maize Flour'], ['red chilli', 'Lal Mirch'], ['chili pepper', 'Red Chilli Powder'], ['red pepper', 'Chilli'], ['black pepper', 'Kali Mirch'], ['bell pepper', 'Capsicum'], ['chillies', 'Chilly Powder'], ['wheat', 'Atta'], ['wheat ears', 'Wheatflour'], ['milk', 'Whey Powder'], ['peanuts', 'Groundnut'], ['cocoa beans', 'Cocoa Solids'], ['coconut', 'Nariyal'], ['lime', 'Lemon Juice Concentrate'], ['garlic', 'Lahsun'], ['onion', 'Pyaz'], ['coriander leaves', 'Dhania'], ['tomato slices', 'Tomato Powder'], ['potatoes', 'Aloo'], ['cherries', 'Cherry'], ['oats', 'Rolled Oats'], ['chickpeas', 'Besan']]
+  for (const [see, print] of pairs) assert.deepEqual(row(see, `Sugar, ${print}, Salt`), [print, false], `${see}: ${print}`)
+})
+test('the product itself says nothing, and one food is one row', () => {
+  assert.deepEqual(pictured(['chips', 'potato chips', 'milk chocolate', 'orange juice', 'ice cream'], 'Ingredients: Sugar, Salt'), [])
+  assert.deepEqual(pictured(['biscuit', 'nuts', 'noodles', 'curd', 'cake'], 'Ingredients: Sugar, Salt'), [])
+  assert.equal(pictured(['almond', 'badam', 'almonds'], 'Ingredients: Sugar').length, 1)
+  assert.deepEqual(pictured(['<b>', '.*', 'x'.repeat(30)], 'Ingredients: Sugar'), [])
+})
+test('sample packs', () => {
+  const text = (id: string) => samples().packs.find((p) => p.id === id)!.text ?? ''
+  assert.deepEqual(pictured(['almond', 'milk'], text('s-moo')).map((c) => [c.back, c.look]), [['Flavour (Badam)', true], ['Milk Solids (70%)', false]])
+  assert.deepEqual(pictured(['chips', 'chilli', 'tomato'], text('s-masala')).map((c) => [c.back, c.look]), [['Chilli', false], ['', true]])
+  assert.deepEqual(pictured(['butter', 'wheat'], text('s-biscuits')).map((c) => c.back), ['Butter (4%)', 'Refined Wheat Flour (Maida) (62%)'])
+})
+test('a long list without commas stays quick and short', () => {
+  const t = Date.now(), [c] = pictured(['mango'], 'Ingredients ' + 'sugar salt water oil '.repeat(400) + 'mango pulp ' + 'starch gum '.repeat(400))
+  assert.ok(c.back.length < 60); assert.ok(Date.now() - t < 500)
+})
+
+const reply = (status: number, body: string) => async () => new Response(body, { status })
+test('sending, and every way it can fail', async (t) => {
+  const net = t.mock.method(globalThis, 'fetch', reply(200, '{"foods":["Mango","<b>","mango"]}')), jpeg = new Blob(['x']), go = (s?: AbortSignal) => send('https://x.test', jpeg, s), says = (m: string) => ({ name: 'Error', message: m })
+  if (!HELPER) { assert.equal(hasPicture(), false); await assert.rejects(askPicture(jpeg), says('offline')); assert.equal(net.mock.callCount(), 0) }
+  assert.deepEqual(await go(), ['mango'])
+  const [url, o] = net.mock.calls[0].arguments as unknown as [string, RequestInit]
+  assert.equal(url, 'https://x.test/look'); assert.equal(o.body, jpeg); assert.equal(o.credentials, 'omit'); assert.deepEqual(o.headers, { 'content-type': 'image/jpeg' })
+  for (const [status, body, m] of [[503, '{"error":"used up"}', 'used up'], [503, '{"error":"busy"}', 'busy'], [429, '{"error":"busy"}', 'busy'], [413, '{"error":"too big"}', 'busy'], [502, '<html>', 'busy'], [200, '{"foods":"x"}', 'busy']] as const) { net.mock.mockImplementation(reply(status, body)); await assert.rejects(go(), says(m), body) }
+  net.mock.mockImplementation(async () => { throw new TypeError('Failed to fetch') }); await assert.rejects(go(), says('offline'))
+  // the real fetch stops when it is told to
+  net.mock.mockImplementation((_, o) => new Promise((_, no) => { const s = o!.signal!, end = () => no(s.reason); if (s.aborted) end(); else s.addEventListener('abort', end) }))
+  const c = new AbortController(), p = go(c.signal); c.abort(); await assert.rejects(p, says('offline')); await assert.rejects(go(AbortSignal.abort()), says('offline'))
+  t.mock.timers.enable({ apis: ['setTimeout'] }); const slow = go(); t.mock.timers.tick(12_000); await assert.rejects(slow, says('busy'))
+})

@@ -75,7 +75,7 @@ export function reason(back: string): string | null {
 export type Pair = { kind: 'star' | 'brand' | 'flour' | 'flavour' | 'amount' | 'lost'; front: string; back: string; note: string; sign?: string; /** the Avoid list this food is on */ avoid?: string }
 /** The small note that begins with this sign. A sign after a word is only another claim. */
 function leads(sign: string, text: string): string | null {
-  const m = flat(text).match(new RegExp(`(?<![\\p{L}\\p{N}%)])\\${sign} ?(?=[A-Za-z])[^${SIGN.source.slice(1, -1).replace('^', '\\^')}]+?(?:\\.(?= |$)|$)`, 'u'))
+  const m = flat(text).match(new RegExp(`(?<![\\p{L}\\p{N}%)])[${sign === '^' ? '\\^' : sign}] ?(?=[A-Za-z])[^${SIGN.source.slice(1, -1).replace('^', '\\^')}]+?(?:\\.(?= |$)|$)`, 'u'))
   return m ? short(m[0].slice(1).trim()) : null
 }
 export type Star = { claim: string; sign: string; /** what the sign leads to, when it is on the photo too */ note: string | null; /** false when the camera may have misread a star */ sure: boolean }
