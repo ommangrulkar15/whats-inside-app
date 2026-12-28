@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { Asterisk, House, Search as Glass, Settings2, Soup } from 'lucide-react'
+import { Asterisk, Camera, House, Settings2, Soup } from 'lucide-react'
 import '@fontsource/archivo-narrow/700.css'
 import '@fontsource/atkinson-hyperlegible/400.css'
 import '@fontsource/atkinson-hyperlegible/700.css'
@@ -16,7 +16,7 @@ import { SmallPrint } from './print.tsx'
 import { Guide } from './guide.tsx'
 
 type Spot = { v: View; p: Record<string, string>; k: number }
-const TABS: [View, string, ReactNode][] = [['home', 'Home', <House />], ['food', 'My food', <Soup />], ['scan', 'Scan', <Glass />], ['print', 'Small print', <Asterisk />], ['settings', 'Settings', <Settings2 />]]
+const TABS: [View, string, ReactNode][] = [['home', 'Home', <House />], ['food', 'My food', <Soup />], ['scan', 'Scan', <Camera />], ['print', 'Small print', <Asterisk />], ['settings', 'Settings', <Settings2 />]]
 let key = 0
 /** Made for phones. On a computer it sits in a drawn phone: always 390 x 844, scaled evenly to fit. */
 const fit = () => (innerWidth >= 640 && innerHeight >= 500 && !matchMedia('(pointer: coarse)').matches ? Math.min(1, (innerHeight - 40) / 872) : 0)
