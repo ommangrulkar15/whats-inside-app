@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue
 import { AnimatePresence, motion } from 'motion/react'
 import { Compass, ThumbsDown, ThumbsUp, ChevronLeft as ArrowLeft, Camera, Pencil, Scale, ScanBarcode, ChevronRight, CircleAlert, Clock, Ellipsis, History, Undo2, Minus, Package, FlaskConical, Image as Pic, Keyboard, Plus, Search as Mag, TriangleAlert, Users, Wheat, X, Download, Upload, Trash2, ShieldCheck, Sparkles, ScanLine } from 'lucide-react'
 import { addsUp, ALLERGENS, CHOICES, EATS, HEAD, checkAll, firstIngredient, flatLabel, unclear, foundWords, search, readNutrition, salt, saltShare, tidy, todayIso, addDays, byDay, dayName, logFrom, trim, GROUPS } from './engine.ts'
-import { KINDS, isSample, kindOf, type Log, type Close, type Pack, type Person, type Practice } from './data.ts'
+import { KINDS, isSample, kindName, kindOf, type Log, type Close, type Pack, type Person, type Practice } from './data.ts'
 import { Choose, phone } from './camera.tsx'
 import { stars } from './claims.ts'
 import { details } from './details.ts'
@@ -252,7 +252,7 @@ export function Result({ id }: { id: string }) {
     <h2>Read the label</h2><div className="tools"><button type="button" onClick={() => sheet('Ingredients', <IngredientsSheet p={p} />)}><Wheat />Ingredients</button><button type="button" onClick={() => sheet('Nutrition', <NutritionSheet p={p} />)}><FlaskConical />Nutrition</button><button type="button" onClick={() => sheet('Dates', <DateSheet p={p} />)}><Clock />Dates</button></div>
     <About p={p} />
     <InYourDay p={p} />
-    {kind !== 'Other' && <><h2>{other.length ? `Your other ${kind.toLowerCase()}` : 'Next to another pack'}</h2><div className="pad stack">{other.slice(0, 3).map((x) => { const r = judge(x, s.people).rows.find((q) => q.finds.length); return <motion.button type="button" key={x.id} className="sim" data-kind={kindOf(x)} whileTap={{ scale: 0.98 }} onClick={() => go('compare', { a: p.id, b: x.id })}><i><Img p={x} /></i><span><b>{x.name}</b><small>{x.grams ? `${x.grams} ${x.unit ?? 'g'}, ` : ''}{when(x).toLowerCase()}</small>{r && <small className={r.tone}>{r.text}</small>}</span>
+    {kind !== 'Other' && <><h2>{other.length ? `Your other ${kindName(kind).toLowerCase()}` : 'Next to another pack'}</h2><div className="pad stack">{other.slice(0, 3).map((x) => { const r = judge(x, s.people).rows.find((q) => q.finds.length); return <motion.button type="button" key={x.id} className="sim" data-kind={kindOf(x)} whileTap={{ scale: 0.98 }} onClick={() => go('compare', { a: p.id, b: x.id })}><i><Img p={x} /></i><span><b>{x.name}</b><small>{x.grams ? `${x.grams} ${x.unit ?? 'g'}, ` : ''}{when(x).toLowerCase()}</small>{r && <small className={r.tone}>{r.text}</small>}</span>
         <table><thead><tr><th>Printed, per 100{(p.unit ?? 'g') === (x.unit ?? 'g') && ` ${p.unit ?? 'g'}`}</th><th>This pack{(p.unit ?? 'g') !== (x.unit ?? 'g') && `, ${p.unit ?? 'g'}`}</th><th>That one{(p.unit ?? 'g') !== (x.unit ?? 'g') && `, ${x.unit ?? 'g'}`}</th></tr></thead><tbody>{([['Salt', (q) => q.nut.sodium === undefined ? '–' : salt(q.nut.sodium).toFixed(1) + ' g'], ['Sugar', (q) => q.nut.sugar === undefined ? '–' : q.nut.sugar + ' g'], ['Saturated fat', (q) => q.nut.satfat === undefined ? '–' : q.nut.satfat + ' g']] as [string, (q: Pack) => string][]).map(([l, f]) => <tr key={l}><th>{l}</th><td>{f(p)}</td><td>{f(x)}</td></tr>)}</tbody></table><u>See all of it, side by side<ChevronRight /></u></motion.button> })}
       <Line icon={<Plus />} title={`Bought other ${kind.toLowerCase()}?`} note="Scan them and they line up here" onClick={() => go('scan')} /></div></>}
     <p className="fine only-print">This is only what the pack prints. The app is not a doctor or a nutritionist. Always check the pack.</p>
@@ -310,6 +310,11 @@ export function PersonView({ id }: { id?: string }) {
       <Btn type="submit">Save</Btn>{old && <Btn kind="quiet" onClick={() => { d({ t: 'unperson', id: old.id }); back() }}>Remove {old.name}</Btn>}</div></form>
 }
 
+/** One tab for each kind of food at home, the same on Home and in the search. */
+export function KindTiles({ packs }: { packs: Pack[] }) {
+  const { go } = useNav(), of = (k: string) => packs.filter((p) => kindOf(p) === k)
+  return KINDS.filter((k) => of(k).length).map((k) => { const l = of(k); return <motion.button type="button" key={k} data-kind={k} whileTap={{ scale: 0.97 }} onClick={() => { buzz(); go('search', { kinds: '1', kind: k }) }}><b>{kindName(k)}</b><small>{l.length} {l.length === 1 ? 'pack' : 'packs'}</small><span data-n={Math.min(2, l.length)}>{l.slice(0, 2).map((p) => <Img key={p.id} p={p} />)}</span></motion.button> })
+}
 export function Search({ kinds, kind }: { kinds?: string; kind?: string }) {
   const { s } = useStore(), { go, back } = useNav(), [q, set] = useState(''), ref = useRef<HTMLInputElement>(null)
   // no keyboard over the tiles when someone came to browse
@@ -317,11 +322,11 @@ export function Search({ kinds, kind }: { kinds?: string; kind?: string }) {
   // typing never waits for the list: with many packs the results catch up a moment later
   const w = useDeferredValue(q).trim(), packs = [...s.packs].sort(byDate), of = (k: string) => packs.filter((p) => kindOf(p) === k), mine = kind ? of(kind) : []
   const hits = useMemo(() => w ? s.packs.map((p) => ({ p, f: search(p.text, w), n: p.name.toLowerCase().includes(w.toLowerCase()) })).filter((x) => x.f || x.n) : [], [w, s.packs])
-  return <div className="searchv"><header className="top"><h1 className={kinds && !w ? '' : 'sr'}>{kind ?? 'Find a pack'}</h1><div className="bar"><Round label="Back" onClick={back}><ArrowLeft /></Round><label className="searchbar"><Mag /><span className="sr">Search</span><input ref={ref} type="search" value={q} placeholder="Type a pack or ingredient" onChange={(e) => set(e.target.value)} /></label></div></header>
+  return <div className="searchv"><header className="top"><h1 className={kinds && !w ? '' : 'sr'}>{kind ? kindName(kind) : 'Find a pack'}</h1><div className="bar"><Round label="Back" onClick={back}><ArrowLeft /></Round><label className="searchbar"><Mag /><span className="sr">Search</span><input ref={ref} type="search" value={q} placeholder="Type a pack or ingredient" onChange={(e) => set(e.target.value)} /></label></div></header>
     <div className="pad stack">{!kind && <div className="chips">{['Maida', 'Palm oil', 'Milk', 'Onion and garlic', 'Nuts'].map((x) => <Chip key={x} on={w.toLowerCase() === x.toLowerCase()} set={() => set(w.toLowerCase() === x.toLowerCase() ? '' : x)}>{x}</Chip>)}</div>}
-      <h2 aria-live="polite">{w ? (hits.length ? `${hits.length} ${hits.length === 1 ? 'pack' : 'packs'} found` : `No match for “${w}”`) : kind ? (mine.length ? `${mine.length} on your shelf` : `No ${kind.toLowerCase()} on your shelf yet`) : packs.length ? 'Your packs, by kind' : 'Nothing on your shelf yet'}</h2>
+      <h2 aria-live="polite">{w ? (hits.length ? `${hits.length} ${hits.length === 1 ? 'pack' : 'packs'} found` : `No match for “${w}”`) : kind ? (mine.length ? `${mine.length} on your shelf` : `No ${kindName(kind).toLowerCase()} on your shelf yet`) : packs.length ? 'Your packs, by kind' : 'Nothing on your shelf yet'}</h2>
       {!w && !kind && !packs.length && <><p>Scan one and you can find it here, by name or by ingredient.</p><Btn onClick={() => go('scan')}><Camera /> Scan a pack</Btn></>}
-      {!w && !kind && <div className="kinds">{KINDS.filter((k) => of(k).length).map((k) => { const l = of(k); return <motion.button type="button" key={k} data-kind={k} whileTap={{ scale: 0.97 }} onClick={() => go('search', { kinds: '1', kind: k })}><b>{k}</b><small>{l.length ? `${l.length} ${l.length === 1 ? 'pack' : 'packs'}` : 'None yet'}</small><span data-n={Math.min(2, l.length)}>{l.slice(0, 2).map((p) => <Img key={p.id} p={p} />)}</span></motion.button> })}</div>}
+      {!w && !kind && <div className="kinds"><KindTiles packs={packs} /></div>}
       {!w && kind && (mine.length ? <div className="grid">{mine.map((p) => <Card key={p.id} p={p} people={s.people} onClick={() => go('result', { id: p.id })} />)}</div> : <><p>Scan one and it will be kept here.</p><Btn onClick={() => go('scan')}><Camera /> Scan a pack</Btn></>)}
       {hits.map(({ p, f }) => <motion.button type="button" layout key={p.id} className="hit" onClick={() => go('result', { id: p.id })} whileTap={{ scale: 0.98 }}><Img p={p} /><span><b>{p.name}</b><small>{f ? (f.kind === 'may' ? `May contain “${f.word}”` : f.kind === 'unsure' ? `“${f.word}” may mean this` : `Prints “${f.word}”`) : when(p)}</small></span><ChevronRight /></motion.button>)}
       {w && !hits.length && <><p>We only search packs you have scanned. Some packs print only “vegetable oil”, which can hide which oil it is.</p><Btn onClick={() => go('scan')}>Scan a pack</Btn></>}</div></div>

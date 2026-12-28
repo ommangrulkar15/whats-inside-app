@@ -233,3 +233,6 @@ test('small print puts the front beside the back, and waits for words nobody com
 test('the search opens from the top of Home and finds a pack', async () => {
   const x = await phone(); await kitchen(x); await x.p.getByRole('button', { name: 'Find a pack' }).click(); await x.still(); await x.p.locator('.searchv input').fill('peanut'); await x.p.locator('.searchv').getByText('Peanut butter').first().waitFor(); await x.close()
 })
+test('packs stand in tabs by kind on Home, and a tab opens those packs', async () => {
+  const x = await phone(); await kitchen(x); const row = x.p.locator('.home .kinds'); await row.getByRole('button', { name: /^Biscuits/ }).waitFor(); await row.getByRole('button', { name: /^Bread/ }).click(); await x.still(); await x.p.getByText('2 on your shelf').waitFor(); await x.p.getByText('Brown bread').first().waitFor(); await x.close()
+})

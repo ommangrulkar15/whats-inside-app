@@ -5,7 +5,7 @@ import { todayIso } from './engine.ts'
 import { isSample, kindOf, type Pack, type Person } from './data.ts'
 import { byDate, damaged, left, useStore } from './store.tsx'
 import { Btn, Img, Lens, MarkIcon, Round, buzz, lift, mustCompare, useNav } from './ui.tsx'
-import { avoidsOf, fact, spring, when } from './screens.tsx'
+import { KindTiles, avoidsOf, fact, spring, when } from './screens.tsx'
 import { Install, Update } from './install.tsx'
 import { Pack3D, useLean } from './alive.tsx'
 import { Line } from './sheets.tsx'
@@ -43,6 +43,7 @@ export function Home() {
     <div className="shead"><h2>Use these first</h2><button type="button" onClick={() => go('food', { tab: 'all' })}>See all {s.packs.length}</button></div>
     <Big packs={shown} people={people} />
     <div className="pad"><AnimatePresence mode="popLayout" initial={false}>{old && <motion.section key={old.id} className="ask" exit={{ x: 160, opacity: 0 }}><Img p={old} /><div><small className="warn">{n === 1 ? '1 day' : `${n} days`} past its date</small><h2>Is this {old.name.toLowerCase()} still here?</h2><div className="two"><Btn onClick={() => d({ t: 'gone', id: old.id, label: `${old.name} taken off your shelf`, why: 'gone' })}>It is gone</Btn><Btn kind="edge" onClick={() => { d({ t: 'set', patch: { kept: { ...s.kept, [old.id]: t } } }); say('We will ask again tomorrow') }}>Still here</Btn></div></div></motion.section>}</AnimatePresence></div>
+    {new Set(s.packs.map(kindOf)).size > 1 && <><div className="shead"><h2>Your packs, by kind</h2><button type="button" onClick={() => go('search', { kinds: '1' })}>See all</button></div><div className="kinds across"><KindTiles packs={shown} /></div></>}
     <Tips packs={s.packs} avoids={avoidsOf(s.people)} />
     <Install home /></div>
 }

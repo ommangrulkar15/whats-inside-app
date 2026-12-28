@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Pencil, Share2, Volume2, PackageOpen, Trash2, ChevronRight, UtensilsCrossed } from 'lucide-react'
 import { addsUp, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, type Nutrition } from './engine.ts'
-import { KINDS, PRACTICE, kindOf, type Pack, type Practice } from './data.ts'
+import { KINDS, PRACTICE, kindName, kindOf, type Pack, type Practice } from './data.ts'
 import { day, endDay, useStore } from './store.tsx'
 import { Btn, Chip, Img, MarkIcon, Seg, Switch, buzz, judge, uid, useNav } from './ui.tsx'
 import { Hold } from './alive.tsx'
@@ -107,7 +107,7 @@ export function Correct({ p, first, photos, compare }: { p: Pack; first?: (id: s
     <label className="field"><span>Ingredients and warnings</span><textarea rows={7} value={x.text} placeholder="Type or paste what is printed. Include “may contain”." onChange={(e) => set({ ...x, text: e.target.value })} /></label>
     <div className="two"><label className="field"><span>Use by</span><input type="date" value={x.useBy ?? ''} onChange={(e) => set({ ...x, useBy: e.target.value || undefined })} /></label>
       <label className="field"><span>Size in g or ml</span><input type="number" inputMode="decimal" min={0} value={x.grams ?? ''} onChange={(e) => set({ ...x, grams: +e.target.value || undefined })} /></label></div>
-    <label className="field"><span>Kind of food</span><select value={kindOf(x)} onChange={(e) => set({ ...x, food: e.target.value })}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select></label>
+    <label className="field"><span>Kind of food</span><select value={kindOf(x)} onChange={(e) => set({ ...x, food: e.target.value })}>{KINDS.map((k) => <option key={k} value={k}>{kindName(k)}</option>)}</select></label>
     <details open={Object.keys(x.nut).length > 0}><summary>Numbers per 100 g</summary><div className="two">{([['kcal', 'Energy, kcal'], ['sugar', 'Total sugars, g'], ['satfat', 'Saturated fat, g'], ['sodium', 'Sodium, mg']] as [keyof Nutrition, string][]).map(([k, l]) => <label className="field" key={k}><span>{l}</span><input type="number" inputMode="decimal" step="any" min={0} placeholder="Not read" value={n(k)} onChange={num(k)} /></label>)}</div></details>
     {first && p.source === 'photo' && <p className="fine">Boxes with a dashed edge were not read. Fill them in, or leave them empty.</p>}
     {short && !x.text.trim() && <p className="note warn" role="alert">Add the ingredients first. Without them we cannot check this pack for anyone.</p>}

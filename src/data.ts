@@ -11,10 +11,35 @@ export type Pack = {
 }
 /** What came with the sample kitchen. A pack photographed again, or a person someone changed, is theirs now and stays. */
 export const isSample = (x: { id: string; source?: string; avoids?: string[] }) => x.avoids ? { 'p-asha': 'Milk', 'p-kabir': 'Peanuts,Tree nuts' }[x.id] === x.avoids.join() : x.id.startsWith('s-') && x.source === 'sample'
-/** Kinds of food. The first word that fits the name wins, so "butter biscuits" are biscuits. */
-const KIND: [string, RegExp][] = [['Biscuits', /biscuit|cookie|cracker|rusk/i], ['Noodles', /noodle|pasta|vermicelli/i], ['Spreads', /spread|peanut butter|\bjam\b/i], ['Chocolate', /chocolate|cocoa/i], ['Chips', /chips|crisps|namkeen|bhujia/i], ['Bread', /bread|\bpav\b|\bbuns?\b/i], ['Milk', /\bmilk\b/i]]
-export const KINDS = ['Chips', 'Noodles', 'Biscuits', 'Bread', 'Chocolate', 'Spreads', 'Milk', 'Other']
-export const kindOf = (p: { name: string; food?: string }) => p.food ?? KIND.find(([, re]) => re.test(p.name))?.[0] ?? 'Other'
+/** Kinds of food. The first line that fits wins, so "butter biscuits" are biscuits and "masala oats" are breakfast. */
+const KIND: [string, RegExp][] = [
+  ['Baby', /\b(?:baby|infant|toddler|follow[- ]?up formula)\b/i],
+  ['Biscuits', /biscuit|cookie|cracker|\brusks?\b|bourbon|marie|digestive|cream wafer/i],
+  ['Noodles', /noodle|pasta|vermicelli|macaroni|sevai|spaghetti/i],
+  ['Spreads', /spread|(?:peanut|almond) butter|\bjams?\b|marmalade|honey/i],
+  ['Sweets', /chikki|ladd?[ou]o?\b|barfi|burfi|halwa|gulab|rasgulla|soan|peda\b|candy|candies|toffee|jelly|ice[- ]?cream|kulfi/i],
+  ['Breakfast', /\boats?\b|muesli|granola|corn ?flakes|cereal|\bpoha\b|\bupma\b|\bidli\b|\bdosa\b/i],
+  ['Chocolate', /chocolate|cocoa/i],
+  ['Namkeen', /namkeen|bhujia|\bsev\b|chi[wv]da|chevda|murmura|mixture|\bmathri|\bmurukku|chakli|kachau?ri|samosa|puff(?:s\b|corn)|nachos|\bmakhana/i],
+  ['Chips', /chips\b|crisps|wafers/i],
+  ['Bread', /bread|\bpav\b|\bbuns?\b|\bpizza base|\broti\b|paratha|\bkulcha/i],
+  ['Sauces', /sauce|ketchup|chutney|pickle|achaa?r|mayonnaise|\bdips?\b/i],
+  ['Drinks', /\bdrinks?\b|juice|\btea\b|coffee|soda|cola\b|fizz|sharbat|squash|\bwater\b|lassi|chaa?s\b|butter ?milk|milk ?shake|health drink|\bmalt\b/i],
+  ['Masala', /masala|\bspices?\b|(?:chilli|turmeric|coriander|cumin|pepper) powder|haldi|jeera|garam/i],
+  ['Nuts', /peanuts?|almonds?|cashews?|pista|walnuts?|raisins?|dry ?fruits?|\bnuts?\b|badam|kaju|dates\b/i],
+  ['Milk', /\bmilk\b|curd|dahi\b|yogh?urt|cheese|paneer|\bghee\b|butter|cream\b/i],
+  ['Staples', /\batta\b|maida|flour|\brice\b|\bdal\b|sugar|jaggery|\bgud\b|\boil\b|\bsalt\b|besan|sooji|suji|\brava\b/i],
+]
+export const KINDS = ['Chips', 'Namkeen', 'Noodles', 'Biscuits', 'Bread', 'Breakfast', 'Chocolate', 'Sweets', 'Nuts', 'Drinks', 'Milk', 'Spreads', 'Masala', 'Sauces', 'Staples', 'Baby', 'Other']
+const LABEL: Record<string, string> = { Milk: 'Milk and curd', Nuts: 'Nuts and dry fruit', Staples: 'Atta, dal and oil', Baby: 'Baby food' }
+export const kindName = (k: string) => LABEL[k] ?? k
+/** What the person chose, then the name, then the front, then a clue in the ingredients. It only sorts packs, so a wrong guess hurts nobody. */
+export function kindOf(p: { name: string; food?: string; front?: string; text?: string }): string {
+  if (p.food) return p.food
+  const by = (t = '') => KIND.find(([, re]) => re.test(t))?.[0], k = by(p.name) ?? by(p.front)
+  // chocolate bars often have only a brand or "milk" in the name
+  return (!k || k === 'Milk') && /cocoa butter/i.test(p.text ?? '') ? 'Chocolate' : k ?? 'Other'
+}
 export type Person = { id: string; name: string; avoids: string[]; eats?: Eats }
 export type Eaten = { id: string; name: string; img?: string; day: string; amount: string; nut: Nutrition; feel?: 'fine' | 'bad'; who?: string; pack?: string }
 /** One thing that happened. A removed pack stays on its row, so it can be put back. */
