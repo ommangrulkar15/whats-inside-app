@@ -17,7 +17,8 @@ import type { PicPack } from './picture.ts'
 import { byDate, day, left, useStore, said, printedDay, blocked, damaged, forget, release } from './store.tsx'
 import { Btn, Chip, Switch, Img, Lens, MarkIcon, Round, Seg, allergyLine, judge, markSays, mustCompare, buzz, lift, lifted, uid, useNav, type Tone } from './ui.tsx'
 import { SUM, Correct, DateSheet, EatSheet, IngredientsSheet, Line, MarkSheet, MoreSheet, NutritionSheet, PracticeSheet } from './sheets.tsx'
-import { lookUp, seeMark, searchName, type Near, listBox, readBarcode, readPhotos, thumb, type Reading, type Spot } from './read.ts'
+import { askList, findCode, lookUp, seeMark, searchName, type Bad, type Near, listBox, readBarcode, readPhotos, thumb, type Reading, type Spot } from './read.ts'
+import { BARCODE, type BarcodeNow } from './barcode.ts'
 
 export const spring = { type: 'spring', stiffness: 300, damping: 26 } as const
 export const when = (p: Pack) => { const n = left(p); if (!p.text.trim()) return 'Not read yet'; return n === undefined ? 'No date yet' : n < 0 ? `${-n} days past` : n === 0 ? 'Today' : n === 1 ? '1 day left' : `${n} days left` }
@@ -90,12 +91,14 @@ type Shot = { file?: Blob; url: string }
 /** Below this the reader is guessing at some words, so the answer says that we could not read all of it.
  *  shortcut: set from 26 photos of 6 real packs, raise or lower it after about 50. */
 const CLEAR = 75
-/** We can only say what is not printed when we saw the ingredients list, and all of it. */
-const partly = (r: Reading, text: string) => r.sure < CLEAR || r.dim.length > 0 || r.lost > 0 || !(HEAD.test(text) || flatLabel(text).items.length)
+/** We can only say what is not printed when we saw the ingredients list, and all of it, on every photo. */
+const partly = (r: Reading, text: string) => r.bad.some((x) => x.why === 'open' || x.why === 'stop') || r.sure < CLEAR || r.dim.length > 0 || r.lost > 0 || !(HEAD.test(text) || flatLabel(text).items.length)
 /** Everything we take from the words themselves. */
 const printed = (text: string) => { const g = text.match(/(?:net|wt|weight|quantity|qty)[^0-9]{0,12}(\d{2,4}) ?(g|ml)\b/i) ?? (/net (?:quantity|weight|wt|content)/i.test(text) ? text.match(/(?:^|\n)\D{0,3}(\d{2,4}) ?(g|ml) ?(?=\n|$)/i) : null); return { text, ...filled(details(text)), nut: readNutrition(text), grams: g ? +g[1] : undefined, unit: g?.[2].toLowerCase() === 'ml' ? 'ml' as const : 'g' as const } }
 const BAD = { dark: 'This photo is too dark to read. Find more light, and take it again.', shine: 'Shine covers the words. Tilt the pack, and take it again.', blur: 'This photo is too blurry to read. Hold still, and take it again.', far: 'The print is too small in this photo. Move closer, and take it again.' }
-type Lit = { pack: Pack; urls: string[]; words: Spot[]; sure: boolean; dim: Reading['dim']; why: Reading['why'] }
+/** What to do about one photo, when the others were read. */
+const AGAIN: Record<Bad['why'], string> = { dark: 'It is too dark. Find more light.', shine: 'Shine covers the words. Tilt the pack.', blur: 'It is blurry. Hold still.', far: 'The print is too small. Move closer.', print: 'Many words were unclear. Lay the pack flat, and move closer.', open: 'This file did not open. Choose another photo.', stop: 'The phone stopped in the middle of it. Try this photo again.', date: 'We found no date on it. Move close, until the date fills most of the photo.' }
+type Lit = { /** photos that gave us little: where they are, and why */ bad: { slot: number; why: Bad['why'] }[]; /** the photo on the page */ slot: number; pack: Pack; urls: string[]; words: Spot[]; sure: boolean; dim: Reading['dim']; why: Reading['why'] }
 const NAMES = ['Front', 'Back', 'Date', 'Other']
 /** From 3 on: more sides, for bottles and jars whose label runs all the way round.
  *  shortcut: at most 8 photos, because each one takes a phone many seconds. Raise it when reading is faster. */
@@ -104,43 +107,57 @@ const MOST = 8, nameAt = (i: number) => (i < 3 ? NAMES[i] : 'Another side'), fre
 const Side = ({ on, set }: { on: number; set: (i: number) => void }) => <div className="which"><b>Which side is this?</b><Seg label="Which side is this?" on={Math.min(on, 3)} set={set} of={NAMES.map((n, i) => [i, n])} /></div>
 const LATER = 'Pack to read later'
 export function Scan({ ask, over, code: from0 }: { ask?: string; over?: string; code?: string }) {
-  const { s, d } = useStore(), again = s.packs.find((p) => p.id === over), { go, back, sheet, close, say } = useNav(), [mark, setMark] = useState(false), [shots, set] = useState<(Shot | undefined)[]>([]), [busy, setBusy] = useState<number | null>(null), [err, setErr] = useState(''), input = useRef<HTMLInputElement>(null), slot = useRef(1), [draft, setDraft] = useState<Pack | null>(null), [lit, setLit] = useState<Lit | null>(null), stop = useRef<AbortController>(null), [seen, setSeen] = useState<SeenAll>(NONE), [cropping, setCrop] = useState<{ i: number; f: Blob } | null>(null), code = useRef(from0), see = (e: Parameters<typeof add1>[1]) => setSeen((x) => add1(x, e))
-  const open = (cam: boolean) => { const x = input.current; if (!x) return void setTimeout(open, 50, cam); x.value = ''; if (cam) x.setAttribute('capture', 'environment'); else x.removeAttribute('capture'); x.click() }
+  const { s, d } = useStore(), again = s.packs.find((p) => p.id === over), { go, back, sheet, close, say } = useNav(), [mark, setMark] = useState(false), [shots, set] = useState<(Shot | undefined)[]>([]), [busy, setBusy] = useState<number | null>(null), [err, setErr] = useState(''), input = useRef<HTMLInputElement>(null), slot = useRef(1), [draft, setDraft] = useState<Pack | null>(null), [lit, setLit] = useState<Lit | null>(null), stop = useRef<AbortController>(null), [seen, setSeen] = useState<SeenAll>(NONE), [cropping, setCrop] = useState<{ i: number; f: Blob } | null>(null), code = useRef(from0), [names, setNames] = useState<string[]>([]), [bar, setBar] = useState<{ st: BarcodeNow; code?: string }>(), see = (e: Parameters<typeof add1>[1]) => setSeen((x) => add1(x, e))
+  const open = (cam: boolean) => { const x = input.current; if (!x) return void setTimeout(open, 50, cam); x.value = ''; x.multiple = !cam; if (cam) x.setAttribute('capture', 'environment'); else x.removeAttribute('capture'); x.click() }
   const pick = (i: number) => { slot.current = i; sheet(`${nameAt(i)} of the pack`, <>{shots[i] && <Side on={i} set={(k) => { if (k === Math.min(i, 3)) return; const j = k < 3 ? k : free(shots), y = [...shots]; [y[i], y[j]] = [y[j], y[i]]; set(y); close(); say(k < 3 ? `This is the ${NAMES[k].toLowerCase()} now` : 'Kept as another side') }} />}<Choose take={() => { close(); open(true) }} files={() => { close(); open(false) }} done={(f) => { close(); add(f) }} /></>) }
   // every photo can be cropped first. Nothing is read until the person has added all the sides they want
   const add = (f?: Blob) => { if (f) { setErr(''); setCrop({ i: slot.current, f }) } }
+  /** Several at once: the first goes where they tapped, the others wait as more sides. Every one is read in full, so none needs a name. */
+  const many = (l: File[]) => {
+    if (l.length < 2) return add(l[0])
+    setErr(''); const y = shots.map((x) => (x?.url.startsWith('img/') ? undefined : x)); let left = l.length
+    for (const f of l) { if (y.filter(Boolean).length >= MOST) break; y[left === l.length && !y[slot.current] ? slot.current : free(y)] = { file: f, url: URL.createObjectURL(f) }; left-- }
+    set(y); buzz(); if (left) say(`${MOST} photos is the most. ${left} left out`)
+  }
   const keep = (f: Blob) => { const y = shots.map((x) => (x?.url.startsWith('img/') ? undefined : x)); const i = cropping!.i, old = y[i]; y[i] = { file: f, url: URL.createObjectURL(f) }; /* the photo that was wrongly there moves over instead of being lost */ if (old && i !== slot.current) y[slot.current] = old; set(y); setCrop(null); buzz() }
   const leave = (i: number) => set(shots.map((x, k) => (k === i ? undefined : x)))
   const finish = (p: Pack, urls?: string[]) => { setBusy(null); setDraft(p); sheet(p.source === 'typed' ? 'Type what is printed' : 'Check what we read', <Correct p={p} photos={urls} first={(id) => go('result', { id, fresh: '1' })} />) }
   const read = async (from: (Shot | undefined)[], ours?: Practice) => {
-    // without a back we still read what there is, and ask for the back after
-    const [first, ...more] = [from[1], ...from.slice(3)].filter((x) => !!x), main = first ?? from[0] ?? from[2]!, front = first ? from[0] : undefined, date = from[2] !== main ? from[2] : undefined, files = [first, ...more, from[0], from[2]].flatMap((x) => x?.file ?? [])
-    setBusy(0); setErr(''); setSeen(NONE)
+    // without a back we still read what there is, and ask for the back after. The front is last: it can wait, the allergies cannot
+    const full = [1, ...from.keys()].filter((k, i, l) => from[k] && l.indexOf(k) === i && (k === 1 || k > 2)), order = [...full, ...(full.length ? [2, 0] : [0, 2]).filter((k) => from[k] && !(ours && !k))], files = order.flatMap((k) => from[k]!.file ?? []), ctl = (stop.current = new AbortController()), now = () => stop.current === ctl && !ctl.signal.aborted
+    const src = (k: number) => from[k]!.file ?? from[k]!.url
+    setBusy(0); setErr(''); setSeen(NONE); setNames(order.map((k) => (k > 2 ? `side ${k}` : NAMES[k].toLowerCase()))); setBar(undefined)
     try {
-      const r = await readPhotos([main.file ?? main.url, ...more.map((x) => x.file ?? x.url), ...(date ? [{ src: date.file ?? date.url, date: true as const }] : [])], setBusy, (stop.current = new AbortController()).signal, see), text = tidy(r.text)
-      if (text.replace(/[^a-z]/gi, '').length < 15) { setBusy(null); return setErr(r.why ? BAD[r.why] : 'We could not read this photo. Lay the pack flat, use more light, and move closer to the print.') }
-      const bar = async () => { for (const f of files) { const c = await readBarcode(f).catch(() => null); if (c) return c } }, bars = ours ? undefined : await bar(), side = front?.file && await frontOf(front.file, r.zoom.note), seen0 = ours ? undefined : await seeMark(from.flatMap((x) => x?.file ?? [])).catch(() => undefined)
-      // the barcode is a second pair of eyes. It never holds up the answer for long, and never replaces what the pack prints
-      const num = bars ?? code.current ?? (ours ? undefined : details(text).code), web = num && s.lookup !== false && navigator.onLine ? await Promise.race([lookUp(num).catch(() => undefined), new Promise<undefined>((ok) => setTimeout(ok, 5000, undefined))]) : undefined
-      const page = await thumb(r.page), pack: PicPack = { id: again?.id ?? uid(), name: ours ? `${ours.name} (practice)` : (again && again.name !== LATER ? again.name : side?.name || r.name || web?.name || ''), food: ours?.food ?? again?.food, mark: ours?.mark ?? again?.mark, back: ours?.back ?? (front?.file ? page : undefined), says: ours?.says, ...(!front?.file && { zoom: ours?.zoom ?? r.zoom }), img: ours?.img ?? (front ? await thumb(front.file ?? front.url, 768) : page), source: ours ? 'sample' : 'photo', added: todayIso(), checked: false, ...printed(text), partly: partly(r, text), ...(side && { front: side.front, img: side.img, zoom: side.zoom }) }
+      // the barcode is a second pair of eyes. It is looked for while the words are read, and never replaces what the pack prints
+      const coded = ours ? undefined : findCode(files, code.current, s.lookup !== false, (st, c) => now() && setBar({ st, code: c }))
+      const r = await readPhotos(order.map((k, i) => (i && k === 0 ? { src: src(k), front: true as const } : i && k === 2 ? { src: src(k), date: true as const } : src(k))), setBusy, ctl.signal, see), text = tidy(r.text), bad = order.length > 1 ? r.bad.map((x) => ({ slot: order[x.i], why: x.why })) : []
+      if (text.replace(/[^a-z]/gi, '').length < 15) { setBusy(null); const y = r.bad.find((x) => x.i === r.at)?.why; return setErr(y === 'open' || y === 'stop' ? AGAIN[y] : r.why ? BAD[r.why] : 'We could not read this photo. Lay the pack flat, use more light, and move closer to the print.') }
+      const seen0 = ours ? undefined : await seeMark(files).catch(() => undefined), front = r.frontAt === undefined ? undefined : from[order[r.frontAt]]
+      const side = front?.file && r.front && { name: r.front.name, front: tidy(r.front.text) || undefined, img: await thumb(front.file, 768), zoom: { star: r.front.star, note: r.zoom.note } }
+      // it never holds up the answer for long. A number printed under the lines counts too, when the lines themselves were not read
+      const slow = new Promise<undefined>((ok) => setTimeout(ok, 5000, undefined)), printedCode = ours ? undefined : details(text).code
+      let c = coded && await Promise.race([coded, slow]); if (coded && !c) c = { barcode: 'offline', code: printedCode ?? code.current }
+      if (c?.barcode === 'none' && printedCode) c = await Promise.race([askList(printedCode, s.lookup !== false), slow]) ?? { code: printedCode, barcode: 'offline' }
+      if (!now()) return
+      const num = c?.code, web = c?.web
+      const page = await thumb(r.page), pack: PicPack = { id: again?.id ?? uid(), name: ours ? `${ours.name} (practice)` : (again && again.name !== LATER ? again.name : side?.name || r.name || web?.name || ''), food: ours?.food ?? again?.food, mark: ours?.mark ?? again?.mark, back: ours?.back ?? (side ? page : undefined), says: ours?.says, ...(!side && { zoom: ours?.zoom ?? r.zoom }), img: ours?.img ?? page, source: ours ? 'sample' : 'photo', added: todayIso(), checked: false, ...printed(text), partly: partly(r, text), ...(side && { front: side.front, img: side.img, zoom: side.zoom }) }
       if (num) pack.code = num
-      if (front?.file) pack.frontPic = true
+      if (c) pack.barcode = c.barcode
+      if (side) pack.frontPic = true
       if (web !== undefined) pack.web = web
       if (!pack.grams && web?.grams) pack.grams = web.grams
       if (seen0 && !pack.mark) Object.assign(pack, seen0)
-      setBusy(null); setDraft(pack); setLit({ pack, urls: [r.page], words: r.words, sure: !pack.partly, dim: r.dim, why: r.why })
-    } catch (e) { setBusy(null); if ((e as Error).name === 'AbortError') return; console.error(e); setErr('Reading did not start. Check your connection the first time, or type the words instead.') }
+      setBusy(null); setDraft(pack); setLit({ pack, urls: [r.page], words: r.words, sure: !pack.partly, dim: r.dim, why: r.why, bad, slot: order[r.at] })
+    } catch (e) { setBusy(null); if ((e as Error).name === 'AbortError') return; console.error(e); setErr(/fetch|network|load failed|\.gz \d/i.test(String((e as Error).message)) ? 'Reading did not start. Check your connection the first time, or type the words instead.' : 'The phone stopped in the middle of reading. Your photos are still here: tap Read once more, or type the words instead.') }
   }
-  // the front is an extra: if it cannot be read, the answer from the back still comes
-  const frontOf = (f: Blob, note?: Close) => readPhotos([{ src: f, front: true }], setBusy, stop.current!.signal, see).then(async (r) => ({ name: r.name, front: tidy(r.text) || undefined, img: await thumb(f, 768), zoom: { star: r.zoom.star, note } }), () => undefined)
   /** The person marks the ingredients on their photo, and we read only that part, larger. */
   const closer = async (part: Blob) => {
-    const p = lit!.pack; setBusy(0); setSeen(NONE)
+    const p = lit!.pack; setBusy(0); setSeen(NONE); setNames([])
     try {
       const r = await readPhotos([part], setBusy, (stop.current = new AbortController()).signal, see), near = tidy(r.text)
       if (near.replace(/[^a-z]/gi, '').length < 15) return say('We could not read that part either. Take it again, closer')
       const now = printed(`${near}\n${p.text}`), pack: Pack = { ...p, ...now, nut: { ...p.nut, ...readNutrition(near) }, partly: partly(r, now.text) || (!!p.partly && !/contain|aller/i.test(near)) }
-      setDraft(pack); setLit({ pack, urls: [r.page], words: r.words, sure: !pack.partly, dim: r.dim, why: r.why })
+      setDraft(pack); setLit({ pack, urls: [r.page], words: r.words, sure: !pack.partly, dim: r.dim, why: r.why, slot: lit!.slot, bad: lit!.bad.filter((x) => x.slot !== lit!.slot) })
     } catch (e) { if ((e as Error).name !== 'AbortError') say('Reading did not start. You can type the words instead') } finally { setBusy(null) }
   }
   /** Keep the photo and the place on the shelf, and say plainly that nobody was checked. */
@@ -157,7 +174,7 @@ export function Scan({ ask, over, code: from0 }: { ask?: string; over?: string; 
   useEffect(() => { document.querySelector('main')?.scrollTo(0, 0) }, [step])
   // the answer's own layout, empty: nothing jumps when the words arrive, and nobody looks checked before they are
   if (cropping) return <Crop file={cropping.f} title={`${nameAt(cropping.i)} of the pack`} side={<Side on={cropping.i} set={(i) => setCrop({ ...cropping, i: i < 3 ? i : cropping.i > 2 ? cropping.i : free(shots) })} />} note="Too much around it? Drag the corners until only the pack is left." back={() => setCrop(null)} done={keep} />
-  if (busy !== null) return <ReadingNow first={(shots[1] ?? shots.find(Boolean))?.url} seen={seen} busy={busy} people={s.people} stop={() => stop.current?.abort()} />
+  if (busy !== null) return <ReadingNow first={(shots[1] ?? shots.find(Boolean))?.url} seen={seen} busy={busy} people={s.people} names={names} bar={bar} stop={() => stop.current?.abort()} />
   if (lit) {
     const p = lit.pack, found = checkAll(p.text, ALLERGENS), warns = allergyLine(p.text), list = flatLabel(p.text).items.length, headed = list > 0 || HEAD.test(p.text), nums = Object.keys(p.nut).length
     const star = stars(p.text)[0]
@@ -169,6 +186,8 @@ export function Scan({ ask, over, code: from0 }: { ask?: string; over?: string; 
       <div className="litpage"><img src={lit.urls[0]} alt="Your photo, with the warning words lit up" />{lit.words.filter((x) => hot(x.text.replace(/[^\w]/g, ''))).slice(0, 40).map((x, i) => <motion.i key={i} style={{ left: `${x.x * 100}%`, top: `${x.y * 100}%`, width: `${x.w * 100}%`, height: `${x.h * 100}%` }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.15 + Math.min(i, 8) * 0.07, duration: 0.25 }} />)}{!lit.sure && lit.dim.map((b, i) => <s key={i} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />)}</div>
       {!lit.sure && lit.dim.length > 0 && <p className="dimnote"><i aria-hidden />We could not read the striped {lit.dim.length === 1 ? 'part' : 'parts'}, and maybe more.{lit.why ? ` ${{ dark: 'It is dark there.', shine: 'Shine covers it.', blur: 'It is blurry.', far: 'The print is very small.' }[lit.why]}` : ''}</p>}
       <dl>{([['Allergy words', warns || 'Not found'], ['Ingredients', list ? String(list) : headed ? 'Read as one text' : 'Not found'], ['Numbers', !nums ? 'Not found' : addsUp(p.nut) === false ? `${nums}, please check` : String(nums)], ['Price', p.mrp !== undefined ? `₹${p.mrp}` : 'Not found'], ['Use by', p.useBy ? `${printedDay(p.useBy, p.useByMonth)}${p.dateHow === 'order' ? '?' : ''}` : 'Not found']] as const).map(([a, b], k) => <motion.div key={a} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: 0.35 + k * 0.07 }}><dt>{a}</dt><dd className={/^Not found|check$/.test(b) ? 'warn' : ''}>{b}</dd></motion.div>)}</dl>
+      {p.barcode && <p className="codeline" data-tone={p.barcode === 'listed' ? 'ok' : undefined}><ScanBarcode /><span><b>Barcode{p.code ? ` ${p.code}` : ''}</b>{BARCODE[p.barcode]}</span></p>}
+      {lit.bad.map((x) => <div className="badphoto" key={x.slot}>{shots[x.slot] && <img src={shots[x.slot]!.url} alt="" />}<p><b>{x.why === 'date' ? 'The date photo' : `The ${x.slot > 2 ? `photo “Side ${x.slot}”` : `${NAMES[x.slot].toLowerCase()} photo`} was not clear`}</b>{AGAIN[x.why]} We kept what we read on the others.</p><Btn kind="edge" onClick={() => { setLit(null); pick(x.slot) }}><Camera /> Take it again</Btn></div>)}
       <label className="field naming"><span>Name of this pack</span><input value={p.name} placeholder="For example, milk powder" onChange={(e) => setLit({ ...lit, pack: { ...p, name: e.target.value } })} /></label>
       {!p.useBy && headed && <div className="nodate"><p><b>No date on this side.</b> Companies often print it somewhere else, in faint letters.</p><Btn kind="edge" onClick={() => sheet('Find the date', <DateHunt p={p} save={(q) => { setLit({ ...lit, pack: q }); close(); say('Date added') }} />)}><Camera /> Help me find the date</Btn></div>}
       {addsUp(p.nut) === false && <p className="note warn"><b>The numbers do not add up.</b> {SUM}</p>}
@@ -178,8 +197,8 @@ export function Scan({ ask, over, code: from0 }: { ask?: string; over?: string; 
       {lit.sure && headed ? <><Btn onClick={() => { const pack = { ...p, name: p.name || 'My pack' }; d({ t: 'pack', pack }); go('result', { id: pack.id, fresh: '1' }) }}>Show me the answer</Btn><Btn kind="edge" onClick={() => finish(p, lit.urls)}>Check the words first</Btn></>
         : <><Btn kind={star && !headed ? 'edge' : 'main'} onClick={() => setMark(true)}><ScanLine /> Mark the ingredients</Btn><div className="two"><Btn kind="edge" onClick={() => { setLit(null); pick(1) }}>Take it again</Btn><Btn kind="edge" onClick={() => finish(p, lit.urls)}>Type or fix it</Btn></div>{(headed || found.length > 0) && <Btn kind="quiet" onClick={() => { const pack = { ...p, name: p.name || 'My pack' }; d({ t: 'pack', pack }); go('result', { id: pack.id, fresh: '1' }) }}>Show what we could read</Btn>}</>}</section>
   }
-  return <section className="scan"><header className="bar"><Round label="Back" onClick={back}><ArrowLeft /></Round><b>Scan a pack</b></header><h1>{shots.some(Boolean) ? 'Anything else?' : 'Show us the back'}</h1><p>{shots.some(Boolean) ? 'Add the other sides now, or read what you have. For a bottle or a jar, turn it a little for each photo, so that the words overlap.' : 'Take it when you can read the words yourself. You can start with any side, and add the others after.'}</p>
-    <input ref={input} type="file" accept="image/*" hidden onChange={(e) => add(e.target.files?.[0])} />
+  return <section className="scan"><header className="bar"><Round label="Back" onClick={back}><ArrowLeft /></Round><b>Scan a pack</b></header><h1>{shots.some(Boolean) ? 'Anything else?' : 'Show us the back'}</h1><p>{shots.some(Boolean) ? 'Add the other sides now, or read what you have. For a bottle or a jar, turn it a little for each photo, so that the words overlap.' : 'Take it when you can read the words yourself. You can start with any side, and add the others after. An upload can take all sides at once.'}</p>
+    <input ref={input} type="file" accept="image/*" hidden onChange={(e) => many([...e.target.files ?? []])} />
     {!shots.some(Boolean) && <motion.button type="button" className="shoot" whileTap={{ scale: 0.97 }} onClick={() => { if (phone()) { slot.current = 1; open(true) } else pick(1) }}><u /><img src={shots[1]?.url ?? 'img/f-back.webp'} alt="" data-own={!!shots[1] || undefined} /><span><Camera />{err ? 'Take it again' : 'Photograph the back'}</span></motion.button>}
     {err && <p className="note warn" role="alert">{err}{s.people.length > 0 && <><br /><b>Nothing is checked for {s.people.map((x) => x.name).join(' and ')} yet.</b></>}</p>}
     {err && shots[1] && <Btn kind="edge" onClick={() => void later()}>Save it as not read</Btn>}
@@ -207,7 +226,7 @@ function Barcode({ done, photo }: { done: (p: Pack) => void; photo: (code: strin
     const mine = s.packs.find((p) => p.code === code) ?? s.log.find((l) => l.was?.code === code)?.was
     if (mine?.text.trim()) { const { useBy: _, madeOn: _m, dateBy: _d, dateHow: _h, useByMonth: _u, madeMonth: _n, batch: _b, paid: _p, openedOn: _o, ...same } = mine; return done({ ...same, id: uid(), added: todayIso(), checked: false }) }
     setSt('busy')
-    try { const w = await lookUp(code); if (!w) return setSt('none'); done({ id: uid(), name: w.name, text: w.text, img: w.img, grams: w.grams, nut: w.nut, code, source: 'web', added: todayIso() }) } catch { setSt('off') }
+    try { const w = await lookUp(code); if (!w) return setSt('none'); done({ id: uid(), name: w.name, text: w.text, img: w.img, grams: w.grams, nut: w.nut, code, barcode: 'listed', source: 'web', added: todayIso() }) } catch { setSt('off') }
   }
   const look = async () => { if (name.trim().length < 3) return; setNear(null); try { setNear(await searchName(name.trim())) } catch { setSt('off') } }
   /** Words from a sister pack: marked as such, and never its weight or its barcode. */

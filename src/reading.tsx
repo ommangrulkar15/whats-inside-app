@@ -1,20 +1,22 @@
 // The wait, made worth watching: the lines found on the person's own photo, and the glass on the one being read. Nothing here is made up.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react'
-import { Check, Clock, TriangleAlert } from 'lucide-react'
+import { Check, Clock, ScanBarcode, TriangleAlert } from 'lucide-react'
 import { ALLERGENS, HEAD, checkAll, readNutrition } from './engine.ts'
 import { details } from './details.ts'
 import { printedDay } from './store.tsx'
 import type { Seen as News } from './reader.ts'
 import type { Person } from './data.ts'
 import { Btn, buzz } from './ui.tsx'
+import { BARCODE, type BarcodeNow } from './barcode.ts'
+import './sides.css'
 
 type Box = { x: number; y: number; w: number; h: number }
-export type Seen = { page?: string; lines: Box[]; read: number[]; words: string[]; text: string }
+export type Seen = { page?: string; photo?: number; lines: Box[]; read: number[]; words: string[]; text: string }
 export const NONE: Seen = { lines: [], read: [], words: [], text: '' }
-export function add(s: Seen, e: News | { page: string }): Seen {
+export function add(s: Seen, e: News | { page: string; photo: number }): Seen {
   // a second, closer look starts again on a new picture. The words already caught stay
-  if ('page' in e) return { ...NONE, page: e.page, words: s.words, text: s.text }
+  if ('page' in e) return { ...NONE, page: e.page, photo: e.photo, words: s.words, text: s.text }
   if ('lines' in e) return { ...s, lines: e.lines, read: [] }
   const now = checkAll(e.text, ALLERGENS).filter((f) => f.kind !== 'unsure').map((f) => f.word.toLowerCase()).filter((w) => !s.words.includes(w))
   return { ...s, text: `${s.text}\n${e.text}`, read: [...s.read, e.line], words: now.length ? [...s.words, ...new Set(now)] : s.words }
@@ -28,7 +30,7 @@ function Glass({ src, at, w, h }: { src: string; at: Box; w: number; h: number }
   const left = useTransform(x, (v) => v - GLASS / 2), top = useTransform(y, (v) => v - GLASS / 2), ix = useTransform(x, (v) => GLASS / 2 - v * ZOOM), iy = useTransform(y, (v) => GLASS / 2 - v * ZOOM)
   return <motion.div className="glass" style={{ x: left, y: top }} initial={{ opacity: 0 }} animate={{ opacity: 1 }}><div><motion.img src={src} alt="" style={{ x: ix, y: iy, width: w * ZOOM, height: h * ZOOM }} /></div></motion.div>
 }
-export function Reading({ first, seen, busy, people, stop }: { first?: string; seen: Seen; busy: number; people: Person[]; stop: () => void }) {
+export function Reading({ first, seen, busy, people, stop, names = [], bar }: { /** what each photo is called, in the order they are read */ names?: string[]; bar?: { st: BarcodeNow; code?: string }; first?: string; seen: Seen; busy: number; people: Person[]; stop: () => void }) {
   const img = useRef<HTMLImageElement>(null), [size, setSize] = useState<[number, number]>([0, 0]), [at, setAt] = useState<Box>(), [tip, setTip] = useState(0), { lines, read, words, page } = seen, done = new Set(read), src = page ?? first
   const measure = () => { const i = img.current; if (i) setSize([i.offsetWidth, i.offsetHeight]) }
   // the reader is quicker than the eye: the glass moves on two or three times a second, always to a line just read
@@ -43,8 +45,9 @@ export function Reading({ first, seen, busy, people, stop }: { first?: string; s
       {lines.map((b, i) => <i key={i} data-read={done.has(i) || undefined} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%`, '--n': Math.min(i, 24) } as React.CSSProperties} />)}
       {page && at && size[0] > 0 && <Glass src={page} at={at} w={size[0]} h={size[1]} />}{!lines.length && <u />}</div></div>
     <div className="answer"><header><div><h1>{say}</h1><p role="status"><b>{people.length ? `${people.map((x) => x.name).join(', ')}: not checked yet` : 'Not checked yet'}</b></p></div></header>
-      <progress max={1} value={busy} aria-label="Reading" />{busy === 0 && <p>The first time takes a little longer.</p>}
-      <h2>Found so far</h2><ul className="sofar" aria-live="polite">{rows.map(([a, b, tone]) => <li key={a} data-tone={b ? tone : undefined}><AnimatePresence mode="wait" initial={false}><motion.i key={b ? 1 : 0} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 18 }}>{!b ? <Clock /> : tone === 'warn' ? <TriangleAlert /> : <Check />}</motion.i></AnimatePresence><span>{a}</span><b>{b || 'Looking'}</b></li>)}</ul>
+      <progress max={1} value={busy} aria-label="Reading" />{names.length > 1 && <p className="nth">Photo {(seen.photo ?? 0) + 1} of {names.length}: {names[seen.photo ?? 0]}</p>}{busy === 0 && <p>The first time takes a little longer.</p>}
+      <h2>Found so far</h2><ul className="sofar" aria-live="polite">{rows.map(([a, b, tone]) => <li key={a} data-tone={b ? tone : undefined}><AnimatePresence mode="wait" initial={false}><motion.i key={b ? 1 : 0} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 18 }}>{!b ? <Clock /> : tone === 'warn' ? <TriangleAlert /> : <Check />}</motion.i></AnimatePresence><span>{a}</span><b>{b || 'Looking'}</b></li>)}
+        {bar && <li data-tone={bar.st === 'listed' ? 'ok' : undefined}><i>{bar.st === 'listed' ? <Check /> : bar.st === 'looking' || bar.st === 'found' ? <Clock /> : <ScanBarcode />}</i><span>Barcode{bar.code && <small>{bar.code}</small>}</span><b>{BARCODE[bar.st]}</b></li>}</ul>
       <div className="tip" aria-hidden><AnimatePresence mode="wait" initial={false}><motion.p key={tip % TIPS.length} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={{ duration: 0.22 }}>{TIPS[tip % TIPS.length]}</motion.p></AnimatePresence></div></div>
     <Btn kind="edge" onClick={stop}>Cancel</Btn></section>
 }

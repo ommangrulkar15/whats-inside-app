@@ -5,7 +5,7 @@ export type Kitchen = { packs: Pack[]; people: Person[]; eaten: Eaten[]; log: Lo
 const DID = new Set<string>([...GROUPS.scanned, ...GROUPS.eaten, ...GROUPS.removed, 'back'])
 const obj = (x: any) => x && typeof x === 'object' && !Array.isArray(x), str = (x: any, ...k: string[]) => obj(x) && k.every((y) => typeof x[y] === 'string'), all = (l: any, ok: (x: any) => boolean) => Array.isArray(l) && l.every(ok)
 const nums = (n: any) => obj(n) && Object.values(n).every((v) => v === undefined || typeof v === 'number')
-const pack = (p: any) => str(p, 'id', 'name', 'text', 'source', 'added') && nums(p.nut) && (['useBy', 'img', 'back', 'food', 'front', 'says', 'openedOn', 'madeOn', 'batch', 'licence', 'code', 'care', 'unitPrice', 'near'] as const).every((k) => p[k] === undefined || typeof p[k] === 'string') && nums({ a: p.mrp, b: p.paid }) && (p.web === undefined || p.web === null || (str(p.web, 'name', 'text') && nums(p.web.nut)))
+const pack = (p: any) => str(p, 'id', 'name', 'text', 'source', 'added') && nums(p.nut) && (['useBy', 'img', 'back', 'food', 'front', 'says', 'openedOn', 'madeOn', 'batch', 'licence', 'code', 'barcode', 'care', 'unitPrice', 'near'] as const).every((k) => p[k] === undefined || typeof p[k] === 'string') && nums({ a: p.mrp, b: p.paid }) && (p.web === undefined || p.web === null || (str(p.web, 'name', 'text') && nums(p.web.nut)))
 const person = (p: any) => str(p, 'id', 'name') && all(p.avoids, (a) => typeof a === 'string')
 const eaten = (e: any) => str(e, 'id', 'name', 'day', 'amount') && nums(e.nut)
 const row = (l: any) => str(l, 'id', 'at', 'name') && DID.has(l.did) && (l.was === undefined || pack(l.was))

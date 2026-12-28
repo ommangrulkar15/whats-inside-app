@@ -203,13 +203,29 @@ test('the camera and an upload are side by side, and a computer uses its own cam
   const y = await phone({ hasTouch: false, isMobile: false, viewport: { width: 1280, height: 800 }, permissions: ['camera'] }); await y.tab('Scan'); await y.p.getByRole('button', { name: /Photograph the back/ }).click()
   await y.p.getByRole('status').getByText(/Move closer|Looks sharp|Hold still|Too/).waitFor(); await y.p.getByRole('button', { name: 'Take the photo' }).click(); await y.p.getByRole('button', { name: 'Use this photo' }).click(); await y.p.getByRole('button', { name: 'Read this photo' }).waitFor(); await y.close()
 })
-test('a barcode is read on phones that cannot do it themselves', async () => {
-  const x = await phone(); await x.p.evaluate(() => { delete window.BarcodeDetector })
-  // EAN-13 of a made-up product, drawn here
-  const buffer = Buffer.from(await x.p.evaluate(() => { const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'], R = L.map((s) => s.replace(/./g, (c) => 1 - c)), G = R.map((s) => [...s].reverse().join('')), d = '8901234567890', bits = '101' + [...d.slice(1, 7)].map((n, i) => (['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'][+d[0]][i] === 'L' ? L : G)[+n]).join('') + '01010' + [...d.slice(7)].map((n) => R[+n]).join('') + '101'; const c = document.createElement('canvas'); c.width = 800; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 800, 400); g.fillStyle = '#000'; [...bits].forEach((b, i) => +b && g.fillRect(100 + i * 6, 60, 6, 280)); return c.toDataURL().split(',')[1] }), 'base64')
+/** EAN-13 of a made-up product, drawn here. */
+const ean = async (x) => Buffer.from(await x.p.evaluate(() => { const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'], R = L.map((s) => s.replace(/./g, (c) => 1 - c)), G = R.map((s) => [...s].reverse().join('')), d = '8901234567890', bits = '101' + [...d.slice(1, 7)].map((n, i) => (['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'][+d[0]][i] === 'L' ? L : G)[+n]).join('') + '01010' + [...d.slice(7)].map((n) => R[+n]).join('') + '101'; const c = document.createElement('canvas'); c.width = 800; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 800, 400); g.fillStyle = '#000'; [...bits].forEach((b, i) => +b && g.fillRect(100 + i * 6, 60, 6, 280)); return c.toDataURL().split(',')[1] }), 'base64')
+const FREE = 'https://world.openfoodfacts.org/**'
+for (const [who, own] of [['cannot do it themselves', () => { delete window.BarcodeDetector }], ['say they can and then fail', () => { window.BarcodeDetector = class { static getSupportedFormats = async () => ['ean_13']; async detect() { throw new Error('Barcode detection service unavailable.') } } }]]) test('a barcode is read on phones that ' + who, async () => {
+  const x = await phone(); await x.p.evaluate(own)
+  const buffer = await ean(x)
   await x.p.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, body: '' })); await x.p.getByRole('button', { name: 'Barcode', exact: true }).click()
   await x.p.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer }); await x.p.getByText('not on the free list yet').waitFor({ timeout: 15000 })
   assert.equal(await x.p.getByRole('dialog').getByLabel('Number under the barcode').inputValue(), '8901234567890'); assert.deepEqual(x.errors.splice(0), ['left the phone: world.openfoodfacts.org']); await x.close()
+})
+test('several photos at once: one that does not open never costs the others, and the barcode says what happened', async () => {
+  const x = await phone(); await x.p.route(FREE, (r) => r.fulfill({ status: 404, body: '' })); await x.tab('Scan'); const back = await picture(x, 'img/b-noodles.webp')
+  await x.p.locator('.scan input[type=file]').evaluate((i) => { i.multiple = true }); await x.p.locator('.scan input[type=file]').setInputFiles([back, { name: 'broken.heic', mimeType: 'image/heic', buffer: Buffer.from('not a photo') }, { name: 'b.png', mimeType: 'image/png', buffer: await ean(x) }])
+  await x.p.getByRole('button', { name: 'Read these 3 photos' }).click(); await x.p.locator('.sofar').getByText('Barcode').waitFor(); await x.p.locator('.badphoto').getByText(/did not open/).waitFor({ timeout: 60000 })
+  await x.p.locator('.codeline').getByText('Not on the free public list yet').waitFor(); assert.equal(await x.p.getByRole('button', { name: 'Show me the answer' }).count(), 0, 'a side nobody read is never called complete')
+  await x.p.getByRole('button', { name: 'Show what we could read' }).click(); await x.p.locator('.aboutp').waitFor(); const p = (await saved(x)).packs[0]; assert.match(p.text, /noodle/i); assert.deepEqual([p.code, p.barcode, p.partly], ['8901234567890', 'unlisted', true]); assert.ok(x.errors.splice(0).every((e) => /openfoodfacts/.test(e))); await x.close()
+})
+test('front and back given the wrong way round are both read, also when the phone slept in between', async () => {
+  const x = await phone(); await x.tab('Scan'); await x.p.locator('.scan input[type=file]').evaluate((i) => { i.multiple = true })
+  await snap(x, await picture(x, 'img/f-noodles.webp')); await x.p.getByRole('button', { name: /^Front/ }).click(); const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/b-noodles.webp')); await x.p.getByRole('button', { name: 'Use this photo' }).click()
+  await x.p.getByRole('button', { name: 'Read these 2 photos' }).click(); await x.p.getByText(/^Reading line/).waitFor({ timeout: 30000 }); await x.p.evaluate(() => { const now = Date.now; Date.now = () => now() + 600000 })
+  await x.p.getByRole('button', { name: 'Show me the answer' }).waitFor({ timeout: 60000 }); assert.match(await x.p.getByLabel('Name of this pack').inputValue(), /twirlo/i); await x.p.locator('.codeline').getByText('We found no barcode in these photos').waitFor()
+  await x.p.getByRole('button', { name: 'Show me the answer' }).click(); await x.p.locator('.aboutp').waitFor(); const p = (await saved(x)).packs[0]; assert.match(p.text, /wheat/i); assert.deepEqual([p.barcode, p.partly, p.frontPic], ['none', false, true]); assert.match(p.front, /twirlo/i); await x.close()
 })
 const HELPER = 'https://whats-inside-ai.whats-inside-ai.workers.dev/look'
 /** A pretend helper. Every photo that leaves is written down. */
