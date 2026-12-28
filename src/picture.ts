@@ -1,7 +1,7 @@
 // The front shows a food. Is it in the ingredients, only a flavour, or not found? The photo is sent only after a clear yes.
 import { listOf } from './claims.ts'
 import { HEAD, check } from './engine.ts'
-import { kindOf, type Pack } from './data.ts'
+import { KINDS, kindOf, type Pack } from './data.ts'
 import type { Claim } from './promises.ts'
 
 /** Our Cloudflare helper. vite.config.ts allows the page to talk to this address. */
@@ -9,8 +9,6 @@ export const HELPER = 'https://whats-inside-ai.whats-inside-ai.workers.dev'
 /** A pack, and what the picture check needs to know. `frontPic`: `img` is a photo of the front, because it can also be the back. `foods`: what the AI saw. */
 export type PicPack = Pack & { frontPic?: true; foods?: string[] }
 export type Seen = { foods: string[]; kind: string }
-/** The kinds the helper knows. Anything else is "Other". */
-const KINDS = ['Chips', 'Namkeen', 'Noodles', 'Biscuits', 'Bread', 'Breakfast', 'Chocolate', 'Sweets', 'Nuts', 'Drinks', 'Milk', 'Spreads', 'Masala', 'Sauces', 'Staples', 'Baby']
 /** The only photo that may be sent, or undefined: then there is no button. `ai` false is the switch in Settings. */
 export const toSend = (p: PicPack, ai?: boolean) => ai !== false && p.text.search(HEAD) >= 0 && (p.frontPic || p.img?.startsWith('img/f-')) ? p.img : undefined
 /** The pack with the answer on it. The kind only fills a gap: a kind someone chose, or one the name gives, stays. */
