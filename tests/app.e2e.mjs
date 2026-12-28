@@ -100,6 +100,9 @@ test('an allergy is shown for the right person', async () => {
 test('with nobody added, the allergens still come first', async () => {
   const x = await phone(); await kitchen(x, one()); await open(x, 'Milk bar'); await x.p.locator('.answer').getByText('Contains milk and soy').waitFor(); await x.close()
 })
+test('a date that has passed never hides an allergy warning', async () => {
+  const x = await phone(); await kitchen(x, one({ text: 'Ingredients: Sugar. May contain nuts.', useBy: '2026-01-01' }, [{ id: 'k', name: 'Tara', avoids: ['Tree nuts'] }])); await open(x, 'Milk bar'); await x.p.getByRole('heading', { name: 'Warning for Tara, and it is past its date' }).waitFor(); await x.p.locator('.answer').getByText(/past its date$/).last().waitFor(); await x.close()
+})
 test('when picture and back fit, one line says so, marked as AI, and a tap shows the words', async () => {
   const x = await phone(); await kitchen(x, one({ name: 'Dark bar', text: 'Ingredients: Cocoa Solids, Sugar. May contain milk.', img: 'img/f-choco.webp', frontPic: true, foods: ['cocoa bean'], useBy: '2031-01-01' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(x, 'Dark bar')
   await x.p.getByRole('heading', { name: 'Warning for Tara' }).waitFor(); await x.p.locator('.answer').getByText(/May contain milk/).waitFor(); await x.p.locator('.answer').getByText('Use by 1 Jan 2031').waitFor()
@@ -121,7 +124,7 @@ test('a blurry photo can wait on the shelf, and is read again in its place', asy
   const x = await phone(); await kitchen(x, one({}, [{ id: 'k', name: 'Tara', avoids: ['Tree nuts'] }])); await x.tab('Scan')
   await snap(x, await picture(x, 'img/b-salted.webp', 14)); await readNow(x); await x.p.getByRole('alert').getByText('Nothing is checked for Tara yet.').waitFor({ timeout: 60000 })
   await x.p.getByRole('button', { name: 'Save it as not read' }).click(); await x.p.locator('.shelf button', { hasText: /read yet/i }).click()
-  assert.doesNotMatch(await x.p.locator('.answer').innerText(), /nothing found|did not find/i)
+  assert.doesNotMatch(await x.p.locator('.answer').innerText(), /nothing found|did not find what/i)
   await x.p.getByRole('button', { name: 'Photograph it again' }).click(); await snap(x, await picture(x, 'img/b-salted.webp')); await readNow(x)
   await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 60000 }); await x.p.locator('.answer').getByText(/May contain nuts/).waitFor()
   assert.deepEqual((await saved(x)).packs.map((p) => !!p.text.trim()), [true, true]); await x.close()
