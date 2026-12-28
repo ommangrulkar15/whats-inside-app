@@ -5,7 +5,7 @@ import { todayIso } from './engine.ts'
 import { isSample, kindOf, type Pack, type Person } from './data.ts'
 import { byDate, damaged, left, useStore } from './store.tsx'
 import { Btn, Img, Lens, MarkIcon, Round, buzz, lift, mustCompare, useNav } from './ui.tsx'
-import { avoidsOf, fact, spring, when } from './screens.tsx'
+import { KindTiles, avoidsOf, fact, spring, when } from './screens.tsx'
 import { Install, Update } from './install.tsx'
 import { Pack3D, useLean } from './alive.tsx'
 import { Line } from './sheets.tsx'
@@ -33,7 +33,7 @@ export function Home() {
   const pick = () => sheet('Who are you checking for?', <><Line icon={<em className="ini"><Users /></em>} title="Everyone" note="Every pack, for all of you" end={!who ? <Check /> : undefined} onClick={() => choose('')} />{s.people.map((p) => <Line key={p.id} icon={<em className="ini">{p.name[0]}</em>} title={p.name} note={p.avoids.length ? `Avoids ${p.avoids.join(', ').toLowerCase()}` : 'Avoids nothing yet'} end={who === p.id ? <Check /> : undefined} onClick={() => choose(p.id)} />)}
     <div className="two adds"><Btn kind="edge" onClick={() => go('person')}><Plus /> Add a person</Btn><Btn kind="edge" onClick={() => go('guest')}><Plus /> Add a guest</Btn></div></>)
   return <div className="home">{sample && <div className="trybar"><span><b>Sample kitchen</b> These packs and people are made up.</span><button type="button" onClick={() => { buzz(); d({ t: 'sample' }) }}>Clear it</button></div>}<header className="deck">
-      <div className="htop"><button type="button" className="whofor" onClick={() => (s.people.length ? pick() : go('person'))}><small>Checking for</small><b>{s.people.length ? (who ? people[0]?.name : names(s.people)) : 'Add a person'}<ChevronDown /></b></button><Round label="History" onClick={() => go('history')}><History /></Round></div>
+      <div className="htop"><button type="button" className="whofor" onClick={() => (s.people.length ? pick() : go('person'))}><small>Checking for</small><b>{s.people.length ? (who ? people[0]?.name : names(s.people)) : 'Add a person'}<ChevronDown /></b></button><span><Round label="Find a pack" onClick={() => go('search')}><Mag /></Round><Round label="History" onClick={() => go('history')}><History /></Round></span></div>
       <nav className="ways" aria-label="Ways to check a pack"><div>{keys.map((k, i) => { const c = keys.indexOf(way); return <button type="button" key={k} aria-pressed={i === c} data-side={i < c ? 'left' : i > c ? 'right' : undefined} style={{ '--i': i, zIndex: 9 - Math.abs(i - c) } as CSSProperties} onClick={() => turn(k)}><i aria-hidden /><motion.span aria-hidden initial={false} animate={{ scale: i === c ? 1.12 : 1 }} transition={{ type: 'spring', stiffness: 420, damping: 16 }}>{WAYS[k].pic}</motion.span><b>{WAYS[k].tab}</b></button> })}</div></nav>
       <AnimatePresence mode="popLayout" initial={false} custom={dir}><motion.section key={way} className="askrow" custom={dir} variants={{ in: (x: number) => ({ x: x * 90, opacity: 0 }), on: { x: 0, opacity: 1 }, out: (x: number) => ({ x: x * -70, opacity: 0, transition: { duration: 0.14 } }) }} initial="in" animate="on" exit="out" transition={{ type: 'spring', stiffness: 330, damping: 30 }}><div><h1>{w.title}</h1><p>{w.note}</p></div><div className="bigpic" data-way={way} aria-hidden>{w.pic}</div></motion.section></AnimatePresence>
       <Btn kind="lime" onClick={start}>{w.icon} {w.act}</Btn></header>
@@ -43,8 +43,8 @@ export function Home() {
     <div className="shead"><h2>Use these first</h2><button type="button" onClick={() => go('food', { tab: 'all' })}>See all {s.packs.length}</button></div>
     <Big packs={shown} people={people} />
     <div className="pad"><AnimatePresence mode="popLayout" initial={false}>{old && <motion.section key={old.id} className="ask" exit={{ x: 160, opacity: 0 }}><Img p={old} /><div><small className="warn">{n === 1 ? '1 day' : `${n} days`} past its date</small><h2>Is this {old.name.toLowerCase()} still here?</h2><div className="two"><Btn onClick={() => d({ t: 'gone', id: old.id, label: `${old.name} taken off your shelf`, why: 'gone' })}>It is gone</Btn><Btn kind="edge" onClick={() => { d({ t: 'set', patch: { kept: { ...s.kept, [old.id]: t } } }); say('We will ask again tomorrow') }}>Still here</Btn></div></div></motion.section>}</AnimatePresence></div>
+    {new Set(s.packs.map(kindOf)).size > 1 && <><div className="shead"><h2>Your packs, by kind</h2><button type="button" onClick={() => go('search', { kinds: '1' })}>See all</button></div><div className="kinds across"><KindTiles packs={shown} /></div></>}
     <Tips packs={s.packs} avoids={avoidsOf(s.people)} />
-    <div className="pad slim"><button type="button" className="searchbar plain" onClick={() => go('search')}><Mag />Find a pack</button></div>
     <Install home /></div>
 }
 /** Two choices in one track. */
