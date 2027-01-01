@@ -19,7 +19,7 @@ The website with the story and the demo: https://ommangrulkar15.github.io/whats-
 | File | Job |
 |---|---|
 | `src/engine.ts`, `claims.ts`, `details.ts`, `mark.ts`, `clear.ts` | The rules: allergy words, numbers, stars, dates and prices, bad photos |
-| `src/read.ts`, `reader*.ts`, `public/reader` | Photo to words, on the phone. PaddleOCR models (Apache-2.0), onnxruntime-web (MIT) |
+| `src/read.ts`, `barcode.ts`, `reader*.ts`, `public/reader` | Photo to words, on the phone, and what happened to the barcode. Front, back and date are only hints: a photo with the ingredients is always read in full. PaddleOCR models (Apache-2.0), onnxruntime-web (MIT) |
 | `src/db.ts`, `saved.ts`, `store.tsx` | Saving on the phone, and refusing damaged data |
 | `src/phone.ts`, `sw.js`, `vite.config.ts` | Home screen, offline, what the page may load |
 | `src/screens.tsx`, `sheets.tsx`, `about.tsx`, `crop.tsx`, `front.tsx`, `camera.tsx`, `print.tsx`, `tips.tsx`, `quick.tsx`, `ai.tsx`, `ui.tsx` | Screens |

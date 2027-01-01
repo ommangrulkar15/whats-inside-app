@@ -274,7 +274,7 @@ export async function askList(code: string, on: boolean): Promise<Coded> {
 export async function findCode(files: Blob[], typed: string | undefined, on: boolean, tell: (s: BarcodeNow, code?: string) => void): Promise<Coded> {
   tell('looking'); let code: string | null | undefined
   for (const f of files) if ((code = await readBarcode(f).catch(() => null))) break
-  if (!(code ||= typed)) return { barcode: 'none' }
+  if (!(code ||= typed)) { tell('none'); return { barcode: 'none' } }
   tell('found', code); const r = await askList(code, on); tell(r.barcode, code); return r
 }
 export type WebPack = { name: string; text: string; nut: Nutrition; grams?: number; img?: string; updated?: string }

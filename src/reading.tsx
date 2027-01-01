@@ -1,5 +1,5 @@
 // The wait, made worth watching: the lines found on the person's own photo, and the glass on the one being read. Nothing here is made up.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react'
 import { Check, Clock, ScanBarcode, TriangleAlert } from 'lucide-react'
 import { ALLERGENS, HEAD, checkAll, readNutrition } from './engine.ts'
@@ -46,8 +46,8 @@ export function Reading({ first, seen, busy, people, stop, names = [], bar }: { 
       {page && at && size[0] > 0 && <Glass src={page} at={at} w={size[0]} h={size[1]} />}{!lines.length && <u />}</div></div>
     <div className="answer"><header><div><h1>{say}</h1><p role="status"><b>{people.length ? `${people.map((x) => x.name).join(', ')}: not checked yet` : 'Not checked yet'}</b></p></div></header>
       <progress max={1} value={busy} aria-label="Reading" />{names.length > 1 && <p className="nth">Photo {(seen.photo ?? 0) + 1} of {names.length}: {names[seen.photo ?? 0]}</p>}{busy === 0 && <p>The first time takes a little longer.</p>}
-      <h2>Found so far</h2><ul className="sofar" aria-live="polite">{rows.map(([a, b, tone]) => <li key={a} data-tone={b ? tone : undefined}><AnimatePresence mode="wait" initial={false}><motion.i key={b ? 1 : 0} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 18 }}>{!b ? <Clock /> : tone === 'warn' ? <TriangleAlert /> : <Check />}</motion.i></AnimatePresence><span>{a}</span><b>{b || 'Looking'}</b></li>)}
-        {bar && <li data-tone={bar.st === 'listed' ? 'ok' : undefined}><i>{bar.st === 'listed' ? <Check /> : bar.st === 'looking' || bar.st === 'found' ? <Clock /> : <ScanBarcode />}</i><span>Barcode{bar.code && <small>{bar.code}</small>}</span><b>{BARCODE[bar.st]}</b></li>}</ul>
+      <h2>Found so far</h2><ul className="sofar" aria-live="polite">{rows.map(([a, b, tone], k) => <Fragment key={a}><li data-tone={b ? tone : undefined}><AnimatePresence mode="wait" initial={false}><motion.i key={b ? 1 : 0} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 18 }}>{!b ? <Clock /> : tone === 'warn' ? <TriangleAlert /> : <Check />}</motion.i></AnimatePresence><span>{a}</span><b>{b || 'Looking'}</b></li>
+        {!k && bar && <li data-tone={bar.st === 'listed' ? 'ok' : undefined}><i>{bar.st === 'listed' ? <Check /> : bar.st === 'looking' || bar.st === 'found' ? <Clock /> : <ScanBarcode />}</i><span>Barcode{bar.code && <small>{bar.code}</small>}</span><b>{BARCODE[bar.st]}</b></li>}</Fragment>)}</ul>
       <div className="tip" aria-hidden><AnimatePresence mode="wait" initial={false}><motion.p key={tip % TIPS.length} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={{ duration: 0.22 }}>{TIPS[tip % TIPS.length]}</motion.p></AnimatePresence></div></div>
     <Btn kind="edge" onClick={stop}>Cancel</Btn></section>
 }
