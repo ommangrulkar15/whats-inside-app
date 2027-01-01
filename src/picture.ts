@@ -48,7 +48,7 @@ export async function askPicture(front: string, signal?: AbortSignal): Promise<S
 
 // ---------- the picture and the list ----------
 /** The product itself, and words too wide to look up. A chips pack that shows chips suggests nothing. */
-const PRODUCT = /(?:^| )(?:chips?|crisps?|fries|wafers?|nachos?|snacks?|namkeen|bhujia|sev|mixture|popcorn|biscuits?|cookies?|crackers?|rusks?|noodles?|pasta|macaroni|spaghetti|vermicelli|breads?|buns?|toasts?|rotis?|chapatis?|parathas?|naans?|pizzas?|burgers?|sandwich(?:es)?|samosas?|chocolates?|cand(?:y|ies)|toffees?|lollipops?|gums?|sweets?|juices?|drinks?|shakes?|milkshakes?|smoothies?|lassi|sodas?|cola|water|ice|curd|dahi|yogh?urts?|raita|ice ?creams?|kulfi|cakes?|cupcakes?|muffins?|pastr(?:y|ies)|donuts?|doughnuts?|brownies?|pies?|puddings?|desserts?|jams?|jell(?:y|ies)|sauces?|ketchup|chutneys?|pickles?|spreads?|syrups?|soups?|curr(?:y|ies)|salads?|dosas?|idlis?|upma|poha|biryani|cereals?|cornflakes|corn flakes|flakes|granola|muesli|bars?|masala|seasonings?|spices?|herbs?|fruits?|vegetables?|berr(?:y|ies)|nuts?|dry fruits?|food)$/
+const PRODUCT = /(?:^| )(?:chips?|crisps?|fries|wafers?|nachos?|snacks?|namkeen|bhujia|sev|mixture|chikki|gajak|ladd?u|laddoo|barfi|halwa|papad|popcorn|biscuits?|cookies?|crackers?|rusks?|noodles?|pasta|macaroni|spaghetti|vermicelli|breads?|buns?|toasts?|rotis?|chapatis?|parathas?|naans?|pizzas?|burgers?|sandwich(?:es)?|samosas?|chocolates?|cand(?:y|ies)|toffees?|lollipops?|gums?|sweets?|juices?|drinks?|shakes?|milkshakes?|smoothies?|lassi|sodas?|cola|water|ice|curd|dahi|yogh?urts?|raita|ice ?creams?|kulfi|cakes?|cupcakes?|muffins?|pastr(?:y|ies)|donuts?|doughnuts?|brownies?|pies?|puddings?|desserts?|jams?|jell(?:y|ies)|sauces?|ketchup|chutneys?|pickles?|spreads?|syrups?|soups?|curr(?:y|ies)|salads?|dosas?|idlis?|upma|poha|biryani|cereals?|cornflakes|corn flakes|flakes|granola|muesli|bars?|masala|seasonings?|spices?|herbs?|fruits?|vegetables?|berr(?:y|ies)|nuts?|dry fruits?|food)$/
 /** One food, every way it is printed in India. shortcut: a word list of our own, add to it when a test pack shows a gap. */
 const SAME = `badam|almonds?
 kesar(?! mango)|saffron|zafran
@@ -101,19 +101,22 @@ const EDGE = '[^\\s,;:.&()[\\]{}]', W = `(?<!${EDGE})(?!and\\b)(?:${EDGE}|\\.(?=
 const FLAVOUR = new RegExp(`(?:${W} ){0,4}(?:\\bflavou?red\\b|\\bflavou?r(?:s|ings?)?\\b(?:(?: ?(?:substances?|agents?|compounds?))? ?[([][^)\\]]*[)\\]]|(?: ${W}){0,3}))`, 'gi')
 
 /** Each food in the picture beside the printed ingredients. An empty list means there was nothing to compare. */
-export function pictured(foods: string[], text: string): Claim[] {
+/** L&D Regulations 5(2)(g): a pictured food needs its percentage, but not when it is a serving suggestion. */
+const SERVED = /\bserving suggestions?\b|\bsuggested (?:serving|garnish\w*)|\bgarnishing suggest\w*/i
+export function pictured(foods: string[], text: string, front = ''): Claim[] {
   const list = text.search(HEAD) < 0 ? '' : listOf(text).replace(HEAD, ''), flavours = list.match(FLAVOUR) ?? [], plain = list.replace(FLAVOUR, ', '), seen = new Set<string>(), out: Claim[] = []
   if (!/\p{L}{3}/u.test(list)) return out
   for (const food of tidy(foods)) {
     const words = wordsFor(food); if (PRODUCT.test(food) || seen.has(words)) continue
     seen.add(words)
-    const front = `A picture of ${food}`, is = new RegExp(whole(words), 'i')
+    const shows = `A picture of ${food}`, is = new RegExp(whole(words), 'i')
     const found = [...plain.matchAll(new RegExp(`(?:${W} ){0,3}${whole(words)}(?: ${W}){0,2}(?: ?[([][^()[\\],]{1,24}[)\\]]){0,2}`, 'gi'))].map((m) => m[0].trim()), hit = found.find((p) => p.includes('%')) ?? found[0], only = flavours.find((p) => is.test(p))
-    if (hit) { out.push({ about: 'picture', front, back: hit, note: 'It is in the ingredients list', look: false }); continue }
-    if (only) { out.push({ about: 'picture', front, back: only.trim(), note: 'It is listed as a flavour', look: true }); continue }
+    if (hit) { out.push({ about: 'picture', front: shows, back: hit, note: 'It is in the ingredients list', look: false }); continue }
+    if (only) { out.push({ about: 'picture', front: shows, back: only.trim(), note: 'It is listed as a flavour', look: true }); continue }
     // probably printed, but misread or in Hindi: then "not found" would say more than we know
     const maybe = check(list, food); if (maybe && (maybe.kind === 'unsure' || /[^\x00-\x7f]/.test(maybe.word))) continue
-    out.push({ about: 'picture', front, back: '', note: `We did not find ${food} in the part of the list we read`, look: true })
+    if (SERVED.test(`${front} ${text}`)) { out.push({ about: 'picture', front: shows, back: '', note: 'The pack calls its picture a serving suggestion', look: false }); continue }
+    out.push({ about: 'picture', front: shows, back: '', note: `We did not find ${food} in the part of the list we read`, look: true })
   }
   return out
 }

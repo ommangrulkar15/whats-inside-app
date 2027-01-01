@@ -16,7 +16,7 @@ const cut = wasCut()
 type Way = 'scan' | 'barcode' | 'type' | 'guest'
 /** Four ways to ask about a pack. Each has its own colour, and the chosen one fills the panel under it. */
 const WAYS: Record<Way, { tab: string; title: string; note: string; act: string; icon: ReactNode; pic: ReactNode }> = {
-  scan: { tab: 'Photo', title: 'What are you holding?', note: 'Turn it over. One photo of the back is enough.', act: 'Photograph the back', icon: <Camera />, pic: <img src="img/f-back.webp" alt="" /> },
+  scan: { tab: 'Photo', title: 'What are you holding?', note: 'Start with the back. Add the front to compare both.', act: 'Photograph the back', icon: <Camera />, pic: <img src="img/f-back.webp" alt="" /> },
   barcode: { tab: 'Barcode', title: 'Print too small?', note: 'We look its number up on a free public list.', act: 'Use the barcode', icon: <ScanBarcode />, pic: <span className="bars"><i /><b>8 901234</b></span> },
   type: { tab: 'Type it', title: 'Can’t take a photo?', note: 'Type or paste the words. We check them the same way.', act: 'Type the words', icon: <Pencil />, pic: <span className="slip"><i /><i /><i /></span> },
   guest: { tab: 'A guest', title: 'Someone visiting?', note: 'Check your shelf for them. Nothing is saved.', act: 'Check for a guest', icon: <Users />, pic: <span className="faces3"><em>M</em><em>R</em></span> },

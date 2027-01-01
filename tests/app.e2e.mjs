@@ -304,6 +304,12 @@ test('every allergy word shows, also when nobody here avoids anything, and a war
   await y.p.getByRole('dialog', { name: 'Ingredients' }).getByText(/could not make out “zorblat”/).waitFor(); await y.close()
   const z = await phone(); await kitchen(z, one({ text: 'Ingredients: Sugar. Contains Wheat & Nut. in Milk, Oats and Soy.' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(z, 'Milk bar'); await z.p.getByText('Look at one word for Tara').waitFor(); await z.p.locator('.person', { hasText: 'stands in a warning that is cut off' }).waitFor(); await z.close()
 })
+test('a pack scanned twice is not saved twice, and a missing mark asks for a side photo', async () => {
+  const x = await phone(), scan = async () => { await x.tab('Scan'); await snap(x, await picture(x, 'img/b-noodles.webp')); await x.p.getByRole('button', { name: 'Read this photo' }).click(); await x.p.getByRole('button', { name: 'Show me the answer' }).waitFor({ timeout: 60000 }) }
+  await scan(); await x.p.getByRole('button', { name: /We did not see a veg or non-veg mark/ }).waitFor(); await x.p.getByLabel('Name of this pack').fill('Night noodles'); await x.p.getByRole('button', { name: 'Show me the answer' }).click(); await x.p.locator('main[data-view=result]').waitFor(); await back(x)
+  await scan(); await x.p.getByLabel('Name of this pack').fill('night noodles'); await x.p.getByRole('button', { name: 'Show me the answer' }).click(); await x.p.getByRole('dialog', { name: 'Same pack as before?' }).getByRole('button', { name: 'Yes, update it' }).click(); await x.p.locator('main[data-view=result]').waitFor(); await x.p.waitForTimeout(400)
+  assert.deepEqual((await saved(x)).packs.map((p) => p.name), ['Night noodles']); x.errors.splice(0); await x.close()
+})
 test('the date: the pack says where it is, an unsure one is asked about, and packs without one are counted', async () => {
   const k = one({ text: 'Ingredients: Milk. Batch no. & Use by. see lid' }); k.packs.push({ ...k.packs[0], id: 'b', name: 'Oat bar', text: 'Ingredients: Oats.', useBy: '2031-03-10', dateBy: 'print', dateHow: 'order' })
   const x = await phone(); await kitchen(x, k); await x.tab('My food'); await x.p.getByText('2 packs at home. None that we know of past the date. 1 has no date yet.').waitFor(); await x.tab('Home')

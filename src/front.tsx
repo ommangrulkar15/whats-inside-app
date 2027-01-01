@@ -79,7 +79,7 @@ export function FrontBack({ p }: { p: PicPack }) {
   const onPicture = () => s.ai ? void seePicture() : sheet('Send this photo to an AI?', <AiAsk photo={shot!} yes={() => { d({ t: 'set', patch: { ai: true } }); close(); void seePicture() }} no={() => { close(); say('Nothing was sent') }} />)
   // a promise about the body cannot be checked, so what can be checked comes first
   const all = p.front ? claims(p.front, p.text, p.nut, p.unit) : [], rows = [...all.filter((c) => !cannot(c)), ...plain, ...all.filter(cannot)]
-  const quick = <Quick key={p.id} rows={[...(shot && p.foods ? pictured(p.foods, p.text) : []), ...rows]} picture={!shot ? 'off' : p.foods ? 'done' : look} onPicture={onPicture} />
+  const quick = <Quick key={p.id} rows={[...(shot && p.foods ? pictured(p.foods, p.text, p.front) : []), ...rows]} picture={!shot ? 'off' : p.foods ? 'done' : look} onPicture={onPicture} />
   // the front already shows its own star, so the pack is not told about it twice
   const star = both.some((x) => x.kind === 'star' || x.kind === 'lost') ? null : signed
   if (both.length || rows.length) {

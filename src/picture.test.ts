@@ -83,3 +83,8 @@ test('sending, and every way it can fail', async (t) => {
   const c = new AbortController(), p = go(c.signal); c.abort(); await assert.rejects(p, says('offline')); await assert.rejects(go(AbortSignal.abort()), says('offline'))
   t.mock.timers.enable({ apis: ['setTimeout'] }); const slow = go(); t.mock.timers.tick(12_000); await assert.rejects(slow, says('busy'))
 })
+test('a picture of the product itself, or of a serving suggestion, is no reason to look', () => {
+  assert.deepEqual(pictured(['chikki'], 'Ingredients: Peanut, Jaggery.'), [])
+  const s = pictured(['tomato'], 'Ingredients: Wheat flour, Palm oil.', 'Suggested garnishing')[0]; assert.equal(s.look, false); assert.match(s.note, /serving suggestion/)
+  assert.equal(pictured(['tomato'], 'Ingredients: Wheat flour, Palm oil.')[0].look, true)
+})

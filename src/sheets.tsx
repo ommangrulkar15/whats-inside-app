@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Pencil, Share2, Volume2, PackageOpen, Trash2, ChevronRight, UtensilsCrossed } from 'lucide-react'
 import { addsUp, ALLERGENS, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, unclear, type Nutrition } from './engine.ts'
-import { KINDS, PRACTICE, kindName, kindOf, type Pack, type Practice } from './data.ts'
+import { KINDS, PRACTICE, kindName, kindOf, nameless, type Pack, type Practice } from './data.ts'
 import { day, endDay, useStore, printedDay } from './store.tsx'
 import { Btn, Chip, Img, MarkIcon, Seg, Switch, buzz, judge, uid, useNav } from './ui.tsx'
 import { Hold } from './alive.tsx'
@@ -100,7 +100,7 @@ export function EatSheet({ p, leave }: { p: Pack; leave?: () => void }) {
 export function Correct({ p, first, photos, compare }: { p: Pack; first?: (id: string) => void; photos?: string[]; compare?: boolean }) {
   const { d } = useStore(), { close, say } = useNav(), [x, set] = useState(p), [short, setShort] = useState(false), form = useRef<HTMLFormElement>(null), n = (k: keyof Nutrition) => x.nut[k] ?? ''
   const num = (k: keyof Nutrition) => (e: React.ChangeEvent<HTMLInputElement>) => { const nut = { ...x.nut }; if (e.target.value === '') delete nut[k]; else nut[k] = Math.max(0, +e.target.value); set({ ...x, nut }) }
-  return <form ref={form} className="stack" data-first={first ? '' : undefined} onSubmit={(e) => { e.preventDefault(); /* a name and a date alone are worth keeping, an empty form is not */ if (first && !x.text.trim() && !(x.name.trim() && x.useBy)) return setShort(true); const pack = { ...x, name: x.name.trim() || 'My pack', checked: first || compare ? true : p.checked, dateBy: x.useBy !== p.useBy ? 'you' as const : x.dateBy }; d({ t: 'pack', pack }); if (first) first(pack.id); else { say('Saved'); close() } }}>
+  return <form ref={form} className="stack" data-first={first ? '' : undefined} onSubmit={(e) => { e.preventDefault(); /* a name and a date alone are worth keeping, an empty form is not */ if (first && !x.text.trim() && !(x.name.trim() && x.useBy)) return setShort(true); const pack = { ...x, name: x.name.trim() || nameless(x), checked: first || compare ? true : p.checked, dateBy: x.useBy !== p.useBy ? 'you' as const : x.dateBy }; d({ t: 'pack', pack }); if (first) first(pack.id); else { say('Saved'); close() } }}>
     {first && p.source !== 'typed' && <p className="note warn">{p.source === 'web' ? 'This came from the web and may be old. Compare it with your pack.' : 'We can misread a letter. Compare this with the pack, especially the warnings.'}</p>}
     {compare && <p className="note warn">Hold your pack. Read its warning line word by word, and correct what is different here.</p>}
     {photos?.map((u) => <Peek key={u} src={u} />)}

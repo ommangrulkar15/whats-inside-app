@@ -25,9 +25,9 @@ const KIND: [string, RegExp][] = [
   ['Chips', /chips\b|crisps|wafers/i],
   ['Bread', /bread|\bpav\b|\bbuns?\b|\bpizza base|\broti\b|paratha|\bkulcha/i],
   ['Sauces', /sauce|ketchup|chutney|pickle|achaa?r|mayonnaise|\bdips?\b/i],
-  ['Drinks', /\bdrinks?\b|juice|\btea\b|coffee|soda|cola\b|fizz|sharbat|squash|\bwater\b|lassi|chaa?s\b|butter ?milk|milk ?shake|health drink|\bmalt\b/i],
+  ['Drinks', /\bdrinks?\b|juice|\btea\b|coffee|soda|cola\b|fizz|sharbat|squash|\bwater\b|\blassi\b|\bchaa?s\b|butter ?milk|milk ?shake|health drink|\bmalt\b/i],
   ['Masala', /masala|\bspices?\b|(?:chilli|turmeric|coriander|cumin|pepper) powder|haldi|jeera|garam/i],
-  ['Nuts', /peanuts?|almonds?|cashews?|pista|walnuts?|raisins?|dry ?fruits?|\bnuts?\b|badam|kaju|dates\b/i],
+  ['Nuts', /peanuts?|almonds?|cashews?|pista|walnuts?|raisins?|dry ?fruits?|\bnuts?\b|badam|kaju|\bdates\b/i],
   ['Milk', /\bmilk\b|curd|dahi\b|yogh?urt|cheese|paneer|\bghee\b|butter|cream\b/i],
   ['Staples', /\batta\b|maida|flour|\brice\b|\bdal\b|sugar|jaggery|\bgud\b|\boil\b|\bsalt\b|besan|sooji|suji|\brava\b/i],
 ]
@@ -41,6 +41,12 @@ export function kindOf(p: { name: string; food?: string; front?: string; text?: 
   // chocolate bars often have only a brand or "milk" in the name
   return (!k || k === 'Milk') && /cocoa butter/i.test(p.text ?? '') ? 'Chocolate' : k ?? 'Other'
 }
+/** Nobody typed a name and none was read: the kind of food says more than "My pack". */
+export const nameless = (p: { front?: string; text?: string; food?: string }) => { const k = kindOf({ ...p, name: '' }); return k === 'Other' ? 'Pack without a name' : kindName(k) }
+type Known = { id: string; name: string; code?: string; grams?: number }
+const same = (n: string) => n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+/** The same pack scanned before: one barcode, or one name and weight. Two different barcodes are two packs. */
+export const twin = <T extends Known>(p: Known, packs: T[]): T | undefined => packs.find((x) => x.id !== p.id && (p.code && x.code ? p.code === x.code : same(p.name) !== '' && same(x.name) === same(p.name) && (!p.grams || !x.grams || p.grams === x.grams)))
 export type Person = { id: string; name: string; avoids: string[]; eats?: Eats }
 export type Eaten = { id: string; name: string; img?: string; day: string; amount: string; nut: Nutrition; feel?: 'fine' | 'bad'; who?: string; pack?: string }
 /** One thing that happened. A removed pack stays on its row, so it can be put back. */
