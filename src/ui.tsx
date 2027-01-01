@@ -75,6 +75,8 @@ export type Verdict = { title: string; tone: Tone; rows: Row[]; lens: { above: s
 const list = (a: string[]) => (a.length < 2 ? a[0] ?? '' : a.slice(0, -1).join(', ') + ' and ' + a.at(-1))
 const low = (s: string) => s.toLowerCase()
 
+/** Why we are not sure: the word itself is unclear, or the start of its warning is hidden in a fold. */
+const doubt = (f: Find) => f.cut ? `Look again: “${f.word}” stands in a warning that is cut off` : `Look again: “${f.word}” may mean ${low(f.avoid)}`
 const EATING = { all: '', vegegg: 'eats veg and egg', veg: 'eats veg only', vegan: 'eats vegan' }
 
 /** The printed mark. Always put its words beside it. */
@@ -119,12 +121,12 @@ function verdict(p: Pack, people: Person[]): Verdict {
     if (!top && lost) return { person, finds, tone: 'warn', text: `${person.name}${lost.replace('. We', ': we')}` }
     if (!top && p.checked === false) return { person, finds, tone: 'warn', text: `${person.name}: nothing found, but check the words first` }
     if (!top) return { person, finds, tone: web ? 'warn' : 'plain', text: web ? `${person.name}: not in the listing. Check the pack` : `${person.name}: nothing found in the words we read` }
-    const un = top.kind === 'unsure' ? undefined : finds.find((f) => f.kind === 'unsure'), odd = un ? `. Look again: “${un.word}” may mean ${low(un.avoid)}` : lost
+    const un = top.kind === 'unsure' ? undefined : finds.find((f) => f.kind === 'unsure'), odd = un ? `. ${doubt(un)}` : lost
     const by = (k: Find['kind']) => finds.filter((f) => f.kind === k).map((f) => low(f.avoid))
     const may = finds.some((f) => f.kind === 'may') ? `May contain ${list([...new Set(finds.filter((f) => f.kind === 'may').map((f) => f.word))])}` : ''
     if (top.kind === 'contains') return { person, finds, tone: 'bad', text: `${person.name} avoids ${list(by('contains'))}. ${finds.filter((f) => f.kind === 'contains').every((f) => asFlavour(p.text, f.avoid)) ? `“${top.word}” is printed as a flavour` : ''}${may ? may + ' too' : ''}`.replace(/\.? ?$/, '') + odd }
     if (top.kind === 'may') return { person, finds, tone: 'warn', text: `${may}. ${person.name} avoids ${list(by('may'))}${odd}` }
-    return { person, finds, tone: 'warn', text: `Look again: “${top.word}” may mean ${low(top.avoid)}${odd}` }
+    return { person, finds, tone: 'warn', text: top.cut ? `${person.name} avoids ${low(top.avoid)}. ${doubt(top)}${odd}` : `${doubt(top)}${odd}` }
   }
   const rows = people.map((person): Row => {
     const r = allergy(person), diet = dietCheck(p, person.eats)
@@ -144,7 +146,7 @@ function verdict(p: Pack, people: Person[]): Verdict {
   const dated = () => e ? { above: p.openedOn && e !== p.useBy ? 'Opened, use by' : 'Use by', word: e === p.useBy ? (p.useByMonth ? printedDay(e, true) : day(e)) : day(e), below: p.dateBy === 'you' || typed ? 'typed by you' : p.dateHow === 'order' ? 'is this right?' : p.dateHow === 'sum' ? 'worked out' : where, printed: real && p.dateBy !== 'you' && !p.dateHow && e === p.useBy } : { above: 'Use by', word: '?', below: 'not read yet', printed: false }
   if (bad[0]) return { rows, tone: 'bad', title: `Not for ${list([...new Set([...bad.map((x) => x.who), ...no])])}${late ? ', and it is past its date' : ''}`, lens: { ...stated(p.text, bad[0].f), below: where, printed: real } }
   if (may[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Warning for ${who(may)}${late ? ', and it is past its date' : ''}${also(may)}`, lens: { above: 'May contain', word: may[0].f.word, below: where, printed: real } }
-  if (un[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Look at one word for ${who(un)}${also(un)}`, lens: { above: 'Is this word', word: un[0].f.word, below: 'what it says?', printed: false } }
+  if (un[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Look at one word for ${who(un)}${also(un)}`, lens: un[0].f.cut ? { above: 'Cut-off warning', word: un[0].f.word, below: 'check the pack', printed: false } : { above: 'Is this word', word: un[0].f.word, below: 'what it says?', printed: false } }
   const seen = word && { above: rows.some((r) => r.diet?.word === word && r.diet.kind === 'check') ? 'May contain' : 'In the ingredients', word, below: where, printed: real }
   if (no.length) return { rows, tone: 'bad', title: `Not for ${list(no)}${late ? ', and it is past its date' : ''}`, lens: seen || dated() }
   if (part && people.some((x) => x.avoids.length)) return { rows, tone: 'warn', title: late ? 'Past its date' : 'We could not read all of it', lens: { above: 'Some print', word: '?', below: 'was not clear', printed: false } }

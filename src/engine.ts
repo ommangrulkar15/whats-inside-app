@@ -2,7 +2,7 @@ import { priceRow, details, isDetail } from './details.ts'
 // Reads label text. Rule for every function here: report only what is printed, and when unsure say so.
 
 export type FindKind = 'contains' | 'may' | 'unsure'
-export type Find = { avoid: string; kind: FindKind; word: string }
+export type Find = { avoid: string; kind: FindKind; word: string; /** the word is clear, but the start of its warning is not */ cut?: true }
 export type Nutrition = Partial<Record<'kcal' | 'sugar' | 'added' | 'fat' | 'satfat' | 'carbs' | 'protein' | 'fibre' | 'sodium', number>>
 
 /** Every way we know a thing can be printed. Add words here; never guess in the UI. */
@@ -56,6 +56,16 @@ const wordRe = (w: string) => { let r = RES.get(w); if (!r) RES.set(w, (r = make
 const makeRe = (w: string) => HINDI.test(w) ? new RegExp(`(?<![\\p{L}\\p{M}])${w}(?![\\p{L}\\p{M}])`, 'gu') : new RegExp(`(?<![a-z])${PRE}${esc(w)}${w === 'butter' ? '' : POST}(?![a-z])`, 'g')
 const ALL_KNOWN = [...new Set(Object.values(AVOID).flat())], KNOWN = () => ALL_KNOWN, IS_KNOWN = new Set(ALL_KNOWN)
 
+/** Cooking steps and eating advice name food that is not in the pack: "Pour 312 ml of milk", "Serve with milk", "foods like fruits and milk".
+ *  Only the word at the end of such a phrase is left out, because a misread label can put an ingredient right behind it. */
+const DO = '(?:pour|add|stir|boil|heat|mix|serve|cook|simmer|soak|whisk|blend|enjoy|prepare|take|drink|have|consume|eat|dissolve)'
+const SIDE = '(?:it|this|well|hot|cold|chilled|along|best|in|into|to|with|the|a|an|some|about|approx\\.?|of|warm|boiling|boiled|lukewarm|fresh|your|favourite|low|fat|toned|or|and|water (?:or|and)|\\d+(?:\\.\\d+)?|ml|l|litres?|cups?|glass(?:es)?|tbsp|tsp|tablespoons?|teaspoons?|spoons?|bowls?)'
+const ADVICE = new RegExp(`\\b${DO}(?: ${SIDE})* $|\\b${DO}\\b(?:(?!contain|ingredient|allerg)[^.]){0,60} \\d[\\d./]* ?(?:ml|l|litres?|cups?|glass(?:es)?|tbsp|tsp|tablespoons?|teaspoons?|spoons?|bowls?)(?: (?:of|hot|cold|warm|boiled|boiling|lukewarm|fresh|toned))* $|\\b(?:consume|eat)\\b(?:(?!contain|ingredient|allerg)[^.]){0,40}\\bfoods? (?:like|such as)\\b(?:(?!contain|ingredient|allerg)[^.:]){0,60}$`)
+const advice = (t: string, i: number) => ADVICE.test(t.slice(Math.max(0, i - 130), i))
+/** "Contains Wheat & Nut. in Milk, Oats and Soy.": the start of the second warning is in a fold. Every word in it must be a food, or it is a sentence of its own. */
+const cutRanges = (t: string) => [/\bcontains?\b:?[^.:]{2,80}?[. ] ?(?:in|ain|tain|ntain|ontain)s? ([a-z ,&]{3,90})(?=\.|$|[^a-z ,&])/g, /\bcontains?\b:?[^.:]{2,80}\. ([a-z ,&]{3,90})(?=\.|$|[^a-z ,&])/g].flatMap((re) => [...t.matchAll(re)])
+  .filter((m) => { const l = m[1].split(/,|&|\band\b|\bor\b/).map((x) => x.trim()).filter(Boolean); return l.length > 1 && l.every((x) => IS_KNOWN.has(x) || GRAIN.includes(x)) }).map((m): [number, number] => [m.index! + m[0].length - m[1].length, m.index! + m[0].length])
+
 /** The stretches of text that are "may contain" sentences. */
 function mayRanges(t: string): [number, number][] {
   const out: [number, number][] = []
@@ -87,13 +97,18 @@ function oneAway(a: string, b: string): boolean {
 const shape = (w: string) => w.replace(/rn/g, 'm').replace(/[il1!|jt]/g, 'l').replace(/0/g, 'o').replace(/[gq9]/g, 'g').replace(/[ce]/g, 'c').replace(/[bh8]/g, 'b').replace(/5/g, 's').replace(/[uvy]/g, 'u')
 /** Real words that only share a shape with something to avoid. */
 const REAL = new Set(['better', 'bitter', 'batter', 'meal', 'dahl', 'luna', 'ill', 'lit', 'till', 'rat', 'me at'])
+/** On some packs the nutrition table stands beside the ingredients, and a photo joins both in one line. Its names and numbers are no food. */
+const CELL = /\(?\b(?:per serv(?:e|ing)|servings? per pack(?:age)?|serving size|energy|protein|total carbohydrates?|carbohydrates?|(?:total |added |of which )?sugars|(?:total|saturated|trans|mono ?unsaturated|poly ?unsaturated) fat(?:ty acids)?|cholesterol|dietary fib(?:re|er)|sodium)\b ?(?:\((?:k?cal|kj|m?c?g)\)|(?:k?cal|kj|m?c?g)\b)?(?: ?[:-]? ?<? ?\d+(?:\.\d+)?(?! ?%\)) ?(?:k?cal|kj|m?c?g|%)?)?/gi
+const noTable = (t: string) => t.replace(CELL, (m) => (/\d|\((?:k?cal|kj|m?c?g)\)|per (?:serv|pack)|serving size|unsaturated|cholesterol/i.test(m) ? ' '.repeat(m.length) : m))
 /** The words of the warning sentences: "Contains …" and "May contain …". */
+/** We look at 90 letters. The last word of those may be cut by us, not by the pack. */
+const whole = (x: string) => (x.length < 90 ? x : x.replace(/\s?\S*$/, ''))
 function warningWords(t: string): string[] {
-  return [...t.matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => m[1].split(/\b(?:nutrition|ingredients?|net|mfd|mfg|best|use|store|batch|mrp)\b/)[0].match(/[a-z0-9]{3,}/g) ?? [])
+  return [...noTable(t).matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => whole(m[1]).split(/\b(?:nutrition|ingredients?|net|mfd|mfg|best|use|store|batch|mrp)\b/)[0].match(/[a-z0-9]{3,}/g) ?? [])
 }
 /** Words in a warning that stop short: "Contains Wheat & Nu". The rest is in a fold, or off the photo. */
 const SMALL = new Set('a an as al be by co do eg en et id in is it me no of on or pro so to us we'.split(' '))
-const cutWords = (t: string) => [...t.matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => m[1].match(/(?<=(?:^|,|&|\band|\bor)\s*)[a-z]{2,}/g) ?? []).filter((x) => !SMALL.has(x) && !COMMON.has(x))
+const cutWords = (t: string) => [...t.matchAll(/(?:\bcontains?|traces? of)\b:?([^.;:\n]{2,90})/g)].flatMap((m) => whole(m[1]).match(/(?<=(?:^|,|&|\band|\bor)\s*)[a-z]{2,}/g) ?? []).filter((x) => !SMALL.has(x) && !COMMON.has(x))
 const warnSet = remember((t) => new Set(warningWords(t))), tokens = remember((t) => [...new Set(t.match(/[a-z0-9|!]+/g) ?? [])]), shapeOf = remember(shape)
 /** A word that is probably a misread name of this food, or null. */
 function misread(t: string, words: string[]): string | null {
@@ -111,7 +126,7 @@ function misread(t: string, words: string[]): string | null {
   return null
 }
 /** Words that belong in a warning sentence without naming an allergen. */
-const COMMON = new Set('and the with from for serve serves serving servings approx approximate approximately value values nutrition nutritional information typical daily rda allowance energy per pack amount recommended may contain contains containing traces trace products product derivatives solids solid added permitted natural nature identical artificial synthetic food colour colours color colors flavour flavours flavor flavoring flavouring substances substance class preservative preservatives antioxidant antioxidants emulsifier emulsifiers acidity regulator stabiliser stabilisers thickener raising agent agents caffeine sulphite sulphites sulfite sulfites celery lupin sweetener sweeteners caloric sugar salt vitamin vitamins mineral minerals iron cereal cereals barley oats oat rye fruit fruits juice other others also buffalo cow sheep goat flour powder protein lecithin ins source high low fat oil edible vegetable masala spices condiments cocoa coconut rice corn maize total per cent only not less than more this pack package allergen allergens information equivalent addition substitute advice bran fibre starch malt extract lactose free egg'.split(' '))
+const COMMON = new Set('guideline guidelines amount amounts average adult adults kcal cholesterol unsaturated monounsaturated polyunsaturated saturated trans carbohydrate carbohydrates dietary fibre fiber information and the with from for serve serves serving servings approx approximate approximately value values nutrition nutritional information typical daily rda allowance energy per pack amount recommended may contain contains containing traces trace products product derivatives solids solid added permitted natural nature identical artificial synthetic food colour colours color colors flavour flavours flavor flavoring flavouring substances substance class preservative preservatives antioxidant antioxidants emulsifier emulsifiers acidity regulator stabiliser stabilisers thickener raising agent agents caffeine sulphite sulphites sulfite sulfites celery lupin sweetener sweeteners caloric sugar salt vitamin vitamins mineral minerals iron cereal cereals barley oats oat rye fruit fruits juice other others also buffalo cow sheep goat flour powder protein lecithin ins source high low fat oil edible vegetable masala spices condiments cocoa coconut rice corn maize total per cent only not less than more this pack package allergen allergens information equivalent addition substitute advice bran fibre starch malt extract lactose free egg'.split(' '))
 /** Words in the warning sentences that we could not make sense of. They may be a food, so the app says so. */
 export const unclear: (text: string) => string[] = remember((text) => {
   const t = clean(text), known = new Set(KNOWN().flatMap((w) => w.split(' ')))
@@ -143,8 +158,8 @@ function look(text: string, avoid: string, group: string, words: string[]): Find
   let t = clean(text)
   const not = NOT[group]
   if (not) t = t.replace(not, (m) => '~'.repeat(m.length))
-  const ranges = mayRanges(t)
-  let may: Find | null = null
+  const ranges = mayRanges(t), torn = cutRanges(t)
+  let may: Find | null = null, cut: Find | null = null
   for (const w of [...words].sort((a, b) => b.length - a.length)) {
     // looking for the letters first is far quicker than the full pattern
     if (!t.includes(w)) continue
@@ -153,14 +168,17 @@ function look(text: string, avoid: string, group: string, words: string[]): Find
       // "egg free", "free from egg", "no egg": the pack says it is not there
       if (/^[ -]free\b/.test(t.slice(i + m[0].length)) || /(free from|free of|does not contain|contains no|\bno|without)( added)? $/.test(t.slice(0, i))) continue
       if (/^\s*(रहित|मुक्त|नहीं)/.test(t.slice(i + m[0].length))) continue
+      if (advice(t, i)) continue
       const line = HINDI.test(w) ? t.slice(t.lastIndexOf('।', i) + 1).split(/[।.]/)[0] : ''
       if (/सकत[ािीे]|शकत[ोाीे]/.test(line) || ranges.some(([a, b]) => i >= a && i < b)) may ??= { avoid, kind: 'may', word: w }
+      else if (torn.some(([a, b]) => i >= a && i < b)) cut ??= { avoid, kind: 'unsure', word: w, cut: true }
       else return { avoid, kind: 'contains', word: w }
     }
   }
   // a pack may print only the number: "Preservative (223)"
   const so2 = group === 'Sulphites' && readAdditives(text).find((a) => /^22[0-8]$/.test(a.code)); if (so2) return { avoid, kind: 'contains', word: `ins ${so2.code}` }
   if (may) return may
+  if (cut) return cut
   // "nuts" alone can include peanuts
   if (group === 'Peanuts' && /(?<![a-z])nuts?(?![a-z])/.test(t)) return { avoid, kind: 'may', word: 'nuts' }
   // a photo can misread a letter or split a word: never stay silent about it
@@ -200,12 +218,13 @@ const num = (t: string, label: string, unit: string): number | undefined => {
 const NAMED = /energy|calorie|protein|carbohyd|sugar|\bfat|total ?fa|satur|sodium|fib(?:re|er)|cholest/i
 /** The numbers of a table for 100 g or 100 ml. Packs print them in different ways, and each way is only used with a proof of its own. */
 export function readNutrition(text: string): Nutrition {
-  const t = clean(text), lines = text.split('\n'), size = t.match(/\b(?:per serv(?:e|ing)|serv(?:e|ing) size|1 serv(?:e|ing))[^0-9%]{0,12}(\d{1,3}(?:\.\d)?) ?(?:g|gm|ml)\b/), S = size && +size[1] !== 100 ? +size[1] : 0
+  const t = clean(text), lines = text.split('\n'), size = t.match(/\b(?:per serv(?:e|ing)|serv(?:e|ing) size|1 serv(?:e|ing))[^0-9%]{0,12}(\d{1,3}(?:\.\d)?) ?(?:g|gm|ml)\b/) ?? t.match(/\bper (\d{1,3}(?:\.\d)?) ?(?:g|gm|ml) serv(?:e|ing)\b/), S = size && +size[1] !== 100 ? +size[1] : 0
   // two columns: the same step from the first number to the second in every row
   const two = lines.filter((l) => NAMED.test(l)).map((l) => [...l.replace(/\([^)]*\)/g, ' ').replace(/\d[\d.,]* ?%/g, ' ').matchAll(/\d+(?:\.\d+)?/g)].map((m) => +m[0])).filter((x) => x.length > 1 && x[0] >= 1 && x[1] >= 1).map((x) => x[1] / x[0])
   const step = [...two].sort((a, b) => a - b)[two.length >> 1], steady = two.length > 2 && Math.abs(step - 1) > 0.08 && two.filter((x) => Math.abs(x / step - 1) < 0.06).length >= two.length * 0.7
   // the serving comes first, proven by its printed size, or by the words above the table when no size is printed
-  const later = steady && (S ? Math.abs((step * S) / 100 - 1) < 0.08 : /per serv(?:e|ing)\b.{0,60}\bper 100/.test(t) && !/per 100.{0,60}\bper serv/.test(t))
+  const first = /(?:per serv(?:e|ing)|per \d{1,3}(?:\.\d)? ?(?:g|gm|ml) serv(?:e|ing))\b.{0,60}\bper 100/.test(t) && !/per 100.{0,60}\bper (?:serv|\d{1,3}(?:\.\d)? ?(?:g|gm|ml) serv)/.test(t)
+  const fits = S > 0 && Math.abs((step * S) / 100 - 1) < 0.08, later = (steady && (S ? fits : first)) || (two.length > 1 && first && fits)
   if (later) return plain(lines.map((l) => (NAMED.test(l) ? l.replace(/\d[\d.,]* ?%/g, ' ').replace(/(^[^\d(]*(?:\([^)]*\))?[^\d]*)\d+(?:\.\d+)?/, '$1') : l)).join('\n'))
   const n = plain(text)
   // only the serving is printed: worked out for 100
@@ -433,7 +452,7 @@ export function flatLabel(text: string): { items: Item[]; warnings: string[] } {
     const from = t.slice(head.index! + head[0].length)
     // where the list surely ends, whatever happened to its brackets
     const stop = from.search(/\b(?:allergen|may (?:also )?contain|contains (?:wheat|milk|soy|nut|gluten|added|permitted|onion|class)|nutrition(?:al)? info|numbers in brackets)/i), rest = mendBrackets(stop > 0 ? from.slice(0, stop) : from), end = [...rest.matchAll(/\.(?=\s|$)|\b(?:may (?:also )?contain|contains|allergen|nutrition|net (?:wt|weight|qty)|use by|best before|mfd)\b/gi)].find((m) => !levels(rest.slice(0, m.index!)))
-    const list = rest.slice(0, end?.index ?? rest.length)
+    const list = noTable(rest.slice(0, end?.index ?? rest.length)).replace(/\s+/g, ' ')
     if (!levels(list)) items = walk(list)
   }
   const found: [number, number][] = [...mayRanges(low).map(([a, b]): [number, number] => [/^m(ay|ight)/.test(low.slice(a)) ? a : /^.*\. |/.exec(low.slice(0, a))![0].length, b])]

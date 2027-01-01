@@ -1,6 +1,6 @@
 // Everything a pack prints about itself apart from its food: when it was packed, how long it lasts, what it costs, who made it.
 import { BARCODE, type Barcode } from './barcode.ts'
-import { addDays } from './engine.ts'
+import { addDays, todayIso } from './engine.ts'
 /** A printed day. `month`: only a month was printed, so nobody should be shown a day we made up. */
 export type Day = { iso: string; month?: true }
 export type Details = { packed?: Day; useBy?: Day; /** how we know the last day: printed beside its label, worked out from "best before 6 months", or only the later of two dates */ how?: 'label' | 'sum' | 'order'; mrp?: number; unitPrice?: string; batch?: string; licence?: string; code?: string; care?: string }
@@ -24,7 +24,21 @@ function dates(t: string): Hit[] {
   for (const x of t.matchAll(/(?<![\d/])(20\d{2})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/g)) one(x, x[1], +x[2], x[3])
   for (const x of t.matchAll(new RegExp(`(?<![a-z\\d])(${m})[a-z]*[ ./,'’-]{1,3}(20\\d{2}|\\d{2})(?![\\d/])`, 'g'))) { const mm = MON.indexOf(x[1]) + 1; add(x, real(+x[2], mm, 1), real(+x[2], mm, lastOf(+x[2], mm)), true) }
   for (const x of t.matchAll(/(?<![\d/.])(0?[1-9]|1[0-2]) ?[/.-] ?(20\d{2})(?![\d/])/g)) add(x, real(+x[2], +x[1], 1), real(+x[2], +x[1], lastOf(+x[2], +x[1])), true)
+  // dot printers leave the signs out: "11 12 2026". Three loose numbers are only a date under a label for one
+  for (const x of t.matchAll(/(?<![\d/.,-])(\d{2}) (\d{2}) (20\d{2})(?!\d| ?%)/g)) if (LABEL.test(t.slice(Math.max(0, x.index! - 90), x.index!))) one(x, x[3], +x[2], x[1])
   return out.sort((a, b) => a.at - b.at)
+}
+const LABEL = new RegExp(`(?<![a-z])(?:${PACKED}|${LAST})(?![a-z])`)
+/** "Date of manufacture   Use by", and both dates after that: the first label belongs to the first date. */
+const HEADS = new RegExp(`(?<![a-z])(?:(${PACKED})|(${LAST}))(?: date)?[^a-z\\d]{0,20}(?:(${PACKED})|(${LAST}))(?: date)?(?![a-z])(?![\\s\\S]*(?<![a-z])(?:${PACKED}|${LAST})(?![a-z]))[\\s\\S]{0,24}$`)
+function inRow(t: string, all: Hit[]): { packed?: Hit; last: Hit; both: boolean } | null {
+  for (const [i, a] of all.entries()) {
+    const m = t.slice(Math.max(0, a.at - 110), a.at).match(HEADS); if (!m || !!m[1] === !!m[3]) continue
+    const b = all[i + 1], near = b && b.line - a.line < 2 && !/[a-z\d]/.test(t.slice(a.end, b.at))
+    if (!near) return { last: a, both: false }
+    const [packed, last] = m[1] ? [a, b] : [b, a]; if (packed.from <= last.to) return { packed, last, both: true }
+  }
+  return null
 }
 /** The label a date belongs to: the nearest one before it, with nothing but small signs between. */
 const labelOf = (t: string, h: Hit) => { const before = t.slice(Math.max(0, h.at - 40), h.at), m = [...before.matchAll(new RegExp(`(?<![a-z])(?:(${PACKED})|(${LAST}))(?: date)?(?![a-z])`, 'g'))].at(-1); return m && /^[^a-z\d]{0,14}(?:on|date|dt)?[^a-z\d]{0,8}$/.test(before.slice(m.index! + m[0].length)) ? (m[1] ? 'packed' : 'last') : null }
@@ -40,10 +54,13 @@ export const goodCode = (c: string) => /^\d{8}$|^\d{12,13}$/.test(c) && [...c].r
 
 /** A label with columns can put the price on a line of its own. Only a number with paise is sure to be one. */
 export const priceRow = (t: string) => t.replace(/(m\.? ?r\.? ?p\.?[^\w\n]{0,6})\n([^\w\n]{0,4}\d{1,5}\.\d{2}(?!\d|\.\d| ?(?:per|\/|k?g\b|ml\b|%)))/gi, '$1 $2')
-export function details(text: string): Details {
+export function details(text: string, today = todayIso()): Details {
   text = priceRow(text)
   const t = mend(text), flat = t.replace(/\s+/g, ' '), out: Details = {}, all = dates(t), day = (h: Hit, last: boolean): Day => ({ iso: last ? h.to : h.from, ...(h.month && { month: true as const }) })
   let packed = all.find((h) => labelOf(t, h) === 'packed'), last = all.find((h) => labelOf(t, h) === 'last' && (!packed || h.to >= packed.from)); if (last) out.how = 'label'
+  const row = inRow(t, all); if (row) { packed = row.packed ?? (packed === row.last ? undefined : packed); last = row.last; out.how = row.both ? 'label' : 'order' }
+  // nothing is packed in the future: the values stand one row away from their labels
+  if (packed && packed.from > today && !last && !all.some((h) => labelOf(t, h) === 'last')) { last = packed; packed = all.find((h) => h !== last && h.to <= today); out.how = 'order' }
   // "MFD. - USE BY: see below", and further down "AUG/26 - JUL/27": two dates with no label of their own, in one line or one under the other
   if (!packed || !last) {
     const free = all.filter((h) => h !== packed && h !== last && !labelOf(t, h)), pair = free.flatMap((a, i) => free.slice(i + 1, i + 2).map((b) => [a, b])).find(([a, b]) => b.line - a.line < 2 && a.from < b.to)
@@ -58,7 +75,7 @@ export function details(text: string): Details {
   const unit = flat.match(/(?:usp|unit sale price|rs\.?|₹)[^\da-z]{0,8}(?:₹|rs\.?|z)?[^\da-z]{0,3}(\d{1,4}(?:\.\d{1,3})?) ?(?:\/|per) ?(g|gm|kg|ml|l|n|unit|piece)\b/); if (unit) out.unitPrice = `₹${unit[1]} per ${unit[2]}`
   // a batch number beside its label, or the long number stamped next to a time. Any other number is left alone
   const said = text.match(/(?:\bB\.? ?N\.?|\bbatch(?: ?(?:no|code|number))?|\blot(?: ?(?:no|number))?)[^A-Za-z0-9\n]{1,6}([A-Z0-9][A-Z0-9 -]{2,16})(?=\n|$)/im)?.[1].replace(/\s+/g, '').toUpperCase(), stamped = text.match(/(?:^|\n)\s*(\d{6,11}[A-Z]?)\s+\d{2}:\d{2}/)?.[1]
-  if (said && /\d/.test(said)) out.batch = said; else if (stamped) out.batch = stamped
+  if (said && /\d/.test(said) && !dates(said.toLowerCase()).length) out.batch = said; else if (stamped) out.batch = stamped
   const lic = t.replace(/(?<=\d) (?=\d)/g, '').match(/(?<!\d)([12]\d{13})(?!\d)/); if (lic) out.licence = lic[1]
   const code = [...flat.matchAll(/(?<!\d)(\d[ ]?\d{6} ?\d{6})(?!\d)/g)].map((m) => m[1].replace(/ /g, '')).find(goodCode); if (code) out.code = code
   const care = text.match(/\b1[89]00[ -]?\d{3}[ -]?\d{3,4}\b/)?.[0] ?? text.match(/[\w.-]+@[\w-]+\.[\w.]{2,}/)?.[0]; if (care) out.care = care

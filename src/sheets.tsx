@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Pencil, Share2, Volume2, PackageOpen, Trash2, ChevronRight, UtensilsCrossed } from 'lucide-react'
-import { addsUp, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, type Nutrition } from './engine.ts'
+import { addsUp, ALLERGENS, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, unclear, type Nutrition } from './engine.ts'
 import { KINDS, PRACTICE, kindName, kindOf, type Pack, type Practice } from './data.ts'
 import { day, endDay, useStore } from './store.tsx'
 import { Btn, Chip, Img, MarkIcon, Seg, Switch, buzz, judge, uid, useNav } from './ui.tsx'
@@ -41,13 +41,13 @@ export function LabelViews({ p }: { p: Pack }) {
 
 /** The printed text with the words that matter marked. */
 export function IngredientsSheet({ p }: { p: Pack }) {
-  const { s } = useStore(), avoids = [...new Set(s.people.flatMap((x) => x.avoids))], finds = checkAll(p.text, avoids), split = useMemo(() => flatLabel(p.text).items.length > 0, [p.text]), add = split ? [] : readAdditives(p.text), first = split ? null : firstIngredient(p.text)
+  const { s } = useStore(), own = [...new Set(s.people.flatMap((x) => x.avoids))], avoids = own.length ? own : ALLERGENS, odd = unclear(p.text), finds = checkAll(p.text, avoids), split = useMemo(() => flatLabel(p.text).items.length > 0, [p.text]), add = split ? [] : readAdditives(p.text), first = split ? null : firstIngredient(p.text)
   const [open, setOpen] = useState<string | null>(null)
   const parts = useMemo(() => {
-    const words = finds.map((f) => f.word).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const words = [...finds.map((f) => f.word), ...odd].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     return words.length ? p.text.split(new RegExp(`(?<![a-z])(${words.join('|')})(?![a-z])`, 'gi')) : [p.text]
   }, [p.text, finds.length])
-  return <>{finds.map((f) => <p key={f.avoid} className={`note ${f.kind === 'contains' ? 'bad' : 'warn'}`}><b>{f.kind === 'contains' ? 'Contains' : f.kind === 'may' ? 'May contain' : 'Not sure about'} {f.avoid.toLowerCase()}</b> We found “{f.word}”.</p>)}
+  return <>{odd.length > 0 && <p className="note warn"><b>Look at your pack</b> We could not make out “{odd.join('”, “')}” in the warning.</p>}{finds.map((f) => <p key={f.avoid} className={`note ${f.kind === 'contains' ? 'bad' : 'warn'}`}><b>{f.kind === 'contains' ? 'Contains' : f.kind === 'may' ? 'May contain' : 'Not sure about'} {f.avoid.toLowerCase()}</b> We found “{f.word}”.</p>)}
     {first && <div className="big"><small>Printed first, so it is the largest by weight</small><strong>{first}</strong></div>}
     <LabelViews p={p} />
     <div className="print" data-soft={p.source === 'web' || p.source === 'typed' || undefined}><small>{p.source === 'web' ? 'From the web listing' : 'As we read it'}</small><p>{parts.map((x, i) => (i % 2 ? <mark key={i}>{x}</mark> : x))}</p></div>

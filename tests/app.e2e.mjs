@@ -297,3 +297,10 @@ test('the search opens from the top of Home and finds a pack', async () => {
 test('packs stand in tabs by kind on Home, and a tab opens those packs', async () => {
   const x = await phone(); await kitchen(x); const row = x.p.locator('.home .kinds'); await row.getByRole('button', { name: /^Biscuits/ }).waitFor(); await row.getByRole('button', { name: /^Bread/ }).click(); await x.still(); await x.p.getByText('2 on your shelf').waitFor(); await x.p.getByText('Brown bread').first().waitFor(); await x.close()
 })
+test('every allergy word shows, also when nobody here avoids anything, and a warning opens the words', async () => {
+  const text = 'Ingredients: Wheat flour, Sugar. Contains Wheat & Nut. May contain Milk and Soy.'
+  const x = await phone(); await kitchen(x, one({ text }, [{ id: 'k', name: 'Tara', avoids: [] }])); await open(x, 'Milk bar'); await x.p.locator('.person.all', { hasText: /Contains tree nuts and wheat. May contain milk, peanuts and soy/ }).waitFor(); await x.close()
+  const y = await phone(); await kitchen(y, one({ text: 'Ingredients: Sugar. Contains zorblat.' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(y, 'Milk bar'); await y.p.locator('.person', { hasText: 'We could not make out' }).or(y.p.locator('.person', { hasText: 'we could not make out' })).first().click()
+  await y.p.getByRole('dialog', { name: 'Ingredients' }).getByText(/could not make out “zorblat”/).waitFor(); await y.close()
+  const z = await phone(); await kitchen(z, one({ text: 'Ingredients: Sugar. Contains Wheat & Nut. in Milk, Oats and Soy.' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(z, 'Milk bar'); await z.p.getByText('Look at one word for Tara').waitFor(); await z.p.locator('.person', { hasText: 'stands in a warning that is cut off' }).waitFor(); await z.close()
+})
