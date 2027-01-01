@@ -105,7 +105,7 @@ test('a date that has passed never hides an allergy warning', async () => {
 })
 test('when picture and back fit, one line says so, marked as AI, and a tap shows the words', async () => {
   const x = await phone(); await kitchen(x, one({ name: 'Dark bar', text: 'Ingredients: Cocoa Solids, Sugar. May contain milk.', img: 'img/f-choco.webp', frontPic: true, foods: ['cocoa bean'], useBy: '2031-01-01' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(x, 'Dark bar')
-  await x.p.getByRole('heading', { name: 'Warning for Tara' }).waitFor(); await x.p.locator('.answer').getByText(/May contain milk/).waitFor(); await x.p.locator('.answer').getByText('Use by 1 Jan 2031').waitFor()
+  await x.p.getByRole('heading', { name: 'Warning for Tara' }).waitFor(); await x.p.locator('.answer .person').getByText(/May contain milk/).first().waitFor(); await x.p.locator('.answer').getByText('Use by 1 Jan 2031').waitFor()
   const line = x.p.getByRole('button', { name: /The picture fits the back.*AI saw cocoa bean.*can be wrong.*not an allergy check/ }); assert.equal(await x.p.locator('.qk-row').count(), 0); await line.click(); await x.p.locator('.qk-row').getByText('Cocoa Solids').waitFor()
   await x.p.locator('.answer').getByRole('button', { name: /See the words/ }).click(); await x.p.getByRole('dialog').getByText('We found “milk”.').waitFor(); await x.close()
 })
