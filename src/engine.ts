@@ -261,13 +261,14 @@ export function readNutrition(text: string): Nutrition {
   return n
 }
 function plain(text: string): Nutrition {
-  const t = clean(text).replace(/\bkca[il1|]{1,2}(?![a-z])/g, 'kcal')
+  const t = clean(text).replace(/\bkca[il1|]{1,2}(?![a-z])/g, 'kcal').replace(/\(? ?\bnot? more than ?\)?/g, '')
   const n: Nutrition = {
-    kcal: num(t, 'energy(?: value)?|calories', 'kcal'),
+    // "Total calories 383": the name is the unit
+    kcal: num(t, 'energy(?: value)?|calories', 'kcal') ?? (/per 100/.test(t) ? num(t.replace(/(total calories|calories) ?:? ?(\d{1,3}(?:\.\d+)?)(?= |$)(?! ?(?:kcal|%|diet))/, '$1 $2 kcal'), 'calories', 'kcal') : undefined),
     sugar: num(t, 'total sugars?|of which sugars?|(?<!added )sugars?', 'g'),
     added: num(t, 'added sugars?', 'g'),
     fat: num(t, 'total ?fat?(?![a-z])|(?<![a-z] )\\bfat', 'g'),
-    satfat: num(t, 'saturated(?: fat(?:ty acids)?)?|saturates', 'g'),
+    satfat: num(t, 'saturated(?: fa[tl]?(?:ty acids)?)?|saturates', 'g'),
     carbs: num(t, 'carbohydrates?', 'g'),
     protein: num(t, 'protein', 'g'),
     fibre: num(t, 'fib(?:re|er)', 'g'),

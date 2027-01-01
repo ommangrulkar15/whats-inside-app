@@ -77,3 +77,11 @@ test('a pack that says where its date is', () => {
   for (const [t, where] of [['& Use by. see lid', 'see lid'], ['Expiry date: See under the seal', 'See under the seal'], ['For Batch No., Pkd. & Use by see on the cap', 'see on the cap'], ['Best before date printed on the side of pack', 'printed on the side of pack']]) assert.equal(details(t).where, where)
   for (const t of ['MFD, Use by: see below', 'Use by 10/03/27', 'Close the lid tightly']) assert.equal(details(t).where, undefined, t)
 })
+test('small things real packs print in their own way', () => {
+  assert.equal(readNutrition('NUTRITIONAL VALUE PER 100g APPROX\nTOTAL CALORIES 383\nPROTEIN 0.25g').kcal, 383); assert.equal(readNutrition('Based on a 2000 calories 5 diet per 100').kcal, undefined)
+  assert.equal(details('00071 B N. k KIF3431').batch, 'KIF3431'); assert.match(tidy('Batch No., Date of Manufacture\n& Use by. see lid\nxq'), /see lid/)
+})
+test('saturated fat with "not more than" in its row, or with its last letter misread', () => {
+  const t = (row: string) => readNutrition('Nutrition information per 100 g\nEnergy (kcal) 384\nTotal Fat (g) 12.5 8.8 13%\n' + row).satfat
+  assert.equal(t('-Saturated Fat (g)(not more than) 8.2 5.8 29%'), 8.2); assert.equal(t('Saturated Fal(g) 10.5 0.4 2%'), 10.5)
+})

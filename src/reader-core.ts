@@ -1,4 +1,5 @@
 // The parts of the text reader that are only sums, so they can be tested without a browser.
+import { ROW } from './label.ts'
 export type Word = { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
 /** `turn`: quarter turns, clockwise, that would put the print the right way up. When it is not 0 only a few lines were read. */
 export type Look = { text: string; confidence: number; words: Word[]; turn: 0 | 1 | 2 | 3; /** print that is there, but was too unsure to use */ lost: string[] }
@@ -133,8 +134,17 @@ function field(lines: Line[], tilt: number): (x: number, y: number) => number {
   if (Math.max(...lean) - Math.min(...lean) < 0.07) return same
   return (x, y) => { const u = (x - X) / size, v = (y - Y) / size; return y - size * ((k[0] + k[2] * v) * u + ((k[1] + k[3] * v) * u * u) / 2) }
 }
+/** One box over two columns: "clove powder, ginger Total Fat (g)". It is cut before the name of the table row. */
+const MIDDLE = /[a-z]{3,}.* (?=-? ?(?:energy|protein|total (?:fat|sugars?|carbohydrates?)|carbohydrates?|added sugars?|saturated fat|trans fat|cholesterol|sodium|dietary fib(?:re|er)) ?\((?:k?cal|m?g)\)?)/i
+function apart(l: Line): Line[] {
+  const text = l.letters.map((x) => x.c).join(''), m = text.match(MIDDLE); if (!m || ROW.test(text)) return [l]
+  const n = m.index! + m[0].length, to = ((l.letters[n - 1]?.t ?? 0) + (l.letters[n]?.t ?? 1)) / 2
+  const part = (a: number, b: number, letters: Letter[]): Line => { const mid = ((a + b) / 2 - 0.5) * l.w; return { ...l, w: l.w * (b - a), cx: l.cx + l.ux * mid, cy: l.cy + l.uy * mid, letters: letters.map((x) => ({ ...x, t: (x.t - a) / (b - a) })) } }
+  return [part(0, to, l.letters.slice(0, n)), part(to, 1, l.letters.slice(n))]
+}
 /** Rows of print in the order a person reads them: down one column, then down the next. */
-export function order(lines: Line[]): Line[][] {
+export function order(all: Line[]): Line[][] {
+  const lines = all.flatMap(apart)
   // straighten first: a pack is rarely held level
   const a = mid(lines.filter((l) => l.w > l.h * 3 && Math.abs(l.uy) < 0.6).map((l) => Math.atan2(l.uy, l.ux))), c = Math.cos(a), s = Math.sin(a)
   const flat = field(lines, a)
@@ -143,8 +153,9 @@ export function order(lines: Line[]): Line[][] {
   for (const l of [...lines].sort((p, q) => p.cx * c + p.cy * s - q.cx * c - q.cy * s)) {
     const x = l.cx * c + l.cy * s, y = flat(x, l.cy * c - l.cx * s), up = Math.abs(l.uy * c - l.ux * s) > 0.7, w = up ? l.h : l.w, h = up ? l.w : l.h, x0 = x - w / 2, x1 = x + w / 2
     // numbers belong to the row of their table, however far; words only when the boxes touch, which already have a margin
-    const far = number(l) ? 14 : 0.1
-    const row = up ? undefined : rows.filter((r) => Math.abs(r.y - y) < Math.min(r.h, h) * 0.5 && Math.max(r.h, h) < Math.min(r.h, h) * 2 && x0 - r.x1 < Math.min(r.h, h) * far && x0 - r.x1 > -h).sort((p, q) => q.x1 - p.x1)[0]
+    // the name of a table row begins a row of its own, also when its box touches the text beside it
+    const cell = ROW.test(l.letters.map((o) => o.c).join('')), far = number(l) ? 14 : 0.1
+    const row = up || cell ? undefined : rows.filter((r) => Math.abs(r.y - y) < Math.min(r.h, h) * 0.5 && Math.max(r.h, h) < Math.min(r.h, h) * 2 && x0 - r.x1 < Math.min(r.h, h) * far && x0 - r.x1 > -h).sort((p, q) => q.x1 - p.x1)[0]
     if (row) { row.l.push(l); row.x1 = Math.max(row.x1, x1); row.y = y; row.h = h } else rows.push({ x0, x1, y, h, l: [l] })
   }
   // cut the page where nothing is printed: first into columns, and where a line runs across them, into bands
@@ -159,7 +170,10 @@ export function order(lines: Line[]): Line[][] {
     if (y && y.size > 0) return [...read(l.filter((r) => r.y < y.at)), ...read(l.filter((r) => r.y >= y.at))]
     return l
   }
-  const out = read(rows)
+  // a table that touches the text beside it leaves no gap to cut at, so it is taken out by the names of its rows
+  const cells = rows.filter((r) => ROW.test(r.l[0].letters.map((o) => o.c).join(''))), x0 = mid(cells.map((r) => r.x0)) - usual, [top, low] = [Math.min(...cells.map((r) => r.y)) - usual / 2, Math.max(...cells.map((r) => r.y)) + usual / 2]
+  const level = (r: Row) => r.y > top && r.y < low, table = cells.length > 2 ? rows.filter((r) => level(r) && (r.x0 > x0 || cells.includes(r))) : [], beside = rows.filter((r) => level(r) && r.x1 < x0 + usual * 2 && r.x0 < x0)
+  const out = table.length && beside.length > 1 ? [...read(rows.filter((r) => !table.includes(r))), ...read(table)] : read(rows)
   return out.map((r) => r.l)
 }
 /** Lines this unsure are mostly pictures and shine. They stay in `words`, and the ones as big as the print around them are named in `lost`. */

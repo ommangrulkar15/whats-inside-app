@@ -77,7 +77,7 @@ export function details(text: string, today = todayIso()): Details {
   const price = [...t.matchAll(/(?:m\.? ?r\.? ?p\.?|₹|\brs\.?|\binr)(?: ?\([^)\n]{0,40}\))?[^\da-z\n]{0,10}(?:₹|rs\.?|z|r)?[^\da-z\n]{0,4}(\d{1,5}(?:\.\d{1,2})?)(?![\d.]*\d| ?(?:per|\/ ?[a-z]|g\b|ml\b|%))/g)].map((m) => +m[1]).find((n) => n >= 1 && n < 20000); if (price) out.mrp = price
   const unit = flat.match(/(?:usp|unit sale price|rs\.?|₹)[^\da-z]{0,8}(?:₹|rs\.?|z)?[^\da-z]{0,3}(\d{1,4}(?:\.\d{1,3})?) ?(?:\/|per) ?(g|gm|kg|ml|l|n|unit|piece)\b/); if (unit) out.unitPrice = `₹${unit[1]} per ${unit[2]}`
   // a batch number beside its label, or the long number stamped next to a time. Any other number is left alone
-  const said = text.match(/(?:\bB\.? ?N\.?|\bbatch(?: ?(?:no|code|number))?|\blot(?: ?(?:no|number))?)[^A-Za-z0-9\n]{1,6}([A-Z0-9][A-Z0-9 -]{2,16})(?=\n|$)/im)?.[1].replace(/\s+/g, '').toUpperCase(), stamped = text.match(/(?:^|\n)\s*(\d{6,11}[A-Z]?)\s+\d{2}:\d{2}/)?.[1]
+  const said = text.replace(/((?:\bB\.? ?N\.?|\bbatch(?: ?(?:no|code|number))?|\blot(?: ?(?:no|number))?)[^A-Za-z0-9\n]{1,6})([a-z]) (?=\2[A-Z0-9]{4,})/gi, '$1').match(/(?:\bB\.? ?N\.?|\bbatch(?: ?(?:no|code|number))?|\blot(?: ?(?:no|number))?)[^A-Za-z0-9\n]{1,6}([A-Z0-9][A-Z0-9 -]{2,16})(?=\n|$)/im)?.[1].replace(/\s+/g, '').toUpperCase(), stamped = text.match(/(?:^|\n)\s*(\d{6,11}[A-Z]?)\s+\d{2}:\d{2}/)?.[1]
   if (said && /\d/.test(said) && !dates(said.toLowerCase()).length) out.batch = said; else if (stamped) out.batch = stamped
   const lic = t.replace(/(?<=\d) (?=\d)/g, '').match(/(?<!\d)([12]\d{13})(?!\d)/); if (lic) out.licence = lic[1]
   const code = [...flat.matchAll(/(?<!\d)(\d[ ]?\d{6} ?\d{6})(?!\d)/g)].map((m) => m[1].replace(/ /g, '')).find(goodCode); if (code) out.code = code
@@ -89,7 +89,7 @@ export function details(text: string, today = todayIso()): Details {
 const SEE = new RegExp(`(?<![a-z])(?:${LAST}|${PACKED}|batch no)\\b[^\\d\\n]{0,45}?\\b((?:please )?(?:see|refer|printed|stamped|mentioned)(?: (?:on|at|to|under|in|the|of|side|top|bottom|back|front|inner|outer))* (?:lid|cap|seal|flap|bottom|neck|crimp|base|top|side|back|front|carton|pack|pouch|bottle|jar|cup|tub|tin)s?(?: of (?:the )?(?:pack|pouch|bottle|jar|cup|carton|tin|tub))?)\\b`)
 
 /** Lines a clean-up must keep although they hold hardly any words: dates, prices, batch and licence numbers. */
-export const isDetail = (l: string) => { const t = mend(l); return dates(t).length > 0 || /(?:₹|\brs\.?|\bm\.? ?r\.? ?p|\busp)\D{0,12}\d/.test(t) || /\b(?:pkd|mfd|mfg|exp|b\.? ?n|batch|lot|lic)\b/.test(t) || /^\W*\d{6,14}[a-z]?\b/.test(t) }
+export const isDetail = (l: string) => { const t = mend(l); return SEE.test(t) || dates(t).length > 0 || /(?:₹|\brs\.?|\bm\.? ?r\.? ?p|\busp)\D{0,12}\d/.test(t) || /\b(?:pkd|mfd|mfg|exp|b\.? ?n|batch|lot|lic)\b/.test(t) || /^\W*\d{6,14}[a-z]?\b/.test(t) }
 /** Where companies usually print the date, by kind of pack. Usually, not always. */
 export const WHERE: Record<string, [string, string]> = {
   Chips: ['The back', 'at the sealed top and bottom edges'], Biscuits: ['Along the seam on the back', 'at both sealed ends'], Noodles: ['The back', 'at the crimped ends'], Chocolate: ['A plain box on the back or side', 'under the end flap'],

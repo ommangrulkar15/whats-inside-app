@@ -43,6 +43,13 @@ test('two columns are read one after the other, and a table row stays together',
   const want = 'Best before six months from packing\nIngredients: wheat,\nsugar, milk solids.\nContains milk and wheat.\nEnergy 384 13%\nProtein 8.2\nKeep in a cool and dry place, away from sun'
   for (const l of [page, page.map(tilt)]) assert.equal(order([...l].reverse()).map((r) => r.map((x) => x.letters.map((o) => o.c).join('')).join(' ')).join('\n'), want)
 })
+test('a table that stands right beside the ingredients is never read into them', () => {
+  const text = (l: Line[]) => order([...l].reverse()).map((r) => r.map((x) => x.letters.map((o) => o.c).join('').trim()).join(' ')).join('\n')
+  // the boxes of the two columns touch, and in the last row the camera saw one box
+  const page = [at('Ingredients: wheat flour,', 0, 0), at('Energy (kcal)', 251, 0), at('384', 400, 1), at('clove powder, palm oil,', 0, 25), at('Total Fat (g)', 231, 25), at('12.5', 400, 26), at('milk solids, ginger Sodium (mg)', 0, 50), at('1000', 400, 51)]
+  assert.equal(text(page), 'Ingredients: wheat flour,\nclove powder, palm oil,\nmilk solids, ginger\nEnergy (kcal) 384\nTotal Fat (g) 12.5\nSodium (mg) 1000')
+  assert.equal(text([at('Energy 62 kcal, Protein 3.7 g, Total Fat 3 g', 0, 0)]), 'Energy 62 kcal, Protein 3.7 g, Total Fat 3 g', 'a table printed as a sentence stays whole')
+})
 test('a guess is left out of the text, but the app still learns where it was', () => {
   const l = toLook([at('Contains milk', 0, 0), at('xq#', 0, 60, { sure: 0.3 })]); assert.equal(l.text, 'Contains milk'); assert.equal(l.words.length, 3); assert.equal(Math.round(l.confidence), 90)
   assert.deepEqual(toLook([]), { text: '', confidence: 0, words: [], turn: 0, lost: [] })
