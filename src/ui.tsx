@@ -1,8 +1,9 @@
 import { animate, motion, useMotionValue, useReducedMotion, type HTMLMotionProps } from 'motion/react'
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Check, Eye, Minus, X } from 'lucide-react'
 import { ALLERGENS, checkAll, clash, dietCheck, unclear, type Diet, type Find, type Mark } from './engine.ts'
 import { asFlavour } from './claims.ts'
+import { SAYS, type Level } from './level.ts'
 import { day, endDay, left, printedDay } from './store.tsx'
 import type { Pack, Person } from './data.ts'
 
@@ -79,6 +80,8 @@ const low = (s: string) => s.toLowerCase()
 const doubt = (f: Find) => f.away ? `Look again: “${f.word}” is printed, but not in the ingredients we read` : f.cut ? `Look again: “${f.word}” stands in a warning that is cut off` : `Look again: “${f.word}” may mean ${low(f.avoid)}`
 const EATING = { all: '', vegegg: 'eats veg and egg', veg: 'eats veg only', vegan: 'eats vegan' }
 
+/** How sure we are of one result: never by colour alone. */
+export const Sure = ({ l }: { l?: Level }) => l ? <u className="sure" data-l={l}>{l === 'clear' ? <Check aria-hidden /> : l === 'check' ? <Eye aria-hidden /> : <Minus aria-hidden />}{SAYS[l]}</u> : null
 /** The printed mark. Always put its words beside it. */
 export const MarkIcon = ({ mark, sign = '?' }: { mark?: Mark; sign?: string }) => <svg className="mk" viewBox="0 0 24 24" aria-hidden>{mark ? <rect x="1.25" y="1.25" width="21.5" height="21.5" rx="2" fill="#fff" stroke={mark === 'veg' ? '#0a7a2f' : '#7a3b12'} strokeWidth="2.5" /> : <rect x="1.25" y="1.25" width="21.5" height="21.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />}
   {mark === 'veg' ? <circle cx="12" cy="12" r="5.6" fill="#0a7a2f" /> : mark === 'nonveg' ? <path d="M12 5.8 18.4 17.2H5.6Z" fill="#7a3b12" /> : <text x="12" y="16.8" textAnchor="middle" fontSize="13" fontWeight="700" fill="currentColor">{sign}</text>}</svg>

@@ -1,6 +1,6 @@
 // The parts of the text reader that are only sums, so they can be tested without a browser.
 import { ROW } from './label.ts'
-export type Word = { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
+export type Word = { text: string; confidence: number; /** how sure its weakest letter is */ low: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
 /** `turn`: quarter turns, clockwise, that would put the print the right way up. When it is not 0 only a few lines were read. */
 export type Look = { text: string; confidence: number; words: Word[]; turn: 0 | 1 | 2 | 3; /** print that is there, but was too unsure to use */ lost: string[] }
 /** What the reader is doing, so the wait can show it: the lines it found, in parts of the picture, then each one as it is read. */
@@ -103,7 +103,7 @@ export function words(l: Line): Word[] {
     if (part.length) {
       const a = (Math.max(0, part[0].t - step / 2) - 0.5) * l.w, b = (Math.min(1, part[part.length - 1].t + step / 2) - 0.5) * l.w, xs: number[] = [], ys: number[] = []
       for (const u of [a, b]) for (const v of [-l.h / 2, l.h / 2]) { xs.push(l.cx + u * l.ux - v * l.uy); ys.push(l.cy + u * l.uy + v * l.ux) }
-      out.push({ text: part.map((x) => x.c).join(''), confidence: mean(part) * 100, bbox: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } })
+      out.push({ text: part.map((x) => x.c).join(''), confidence: mean(part) * 100, low: Math.min(...part.map((x) => x.p)) * 100, bbox: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } })
     }
     part = []
   }

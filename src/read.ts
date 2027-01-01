@@ -58,7 +58,7 @@ export type Bad = { i: number; why: Why | 'open' | 'stop' | 'date' | 'print' }
 /** What the wait can show. `photo` is the place in the list of the photo being read. */
 export type See = (s: Seen | { page: string; photo: number }) => void
 type Front = { name: string; text: string; star?: Close }
-export type Reading = { /** the largest words, which are usually the name */ name: string; text: string; sure: number; words: Spot[]; page: string; zoom: { star?: Close; note?: Close }; /** patches with print that we could not read */ dim: Box[]; /** whole lines that were there but too unclear to use */ lost: number; /** what is wrong with the photo itself */ why: Why | null; /** which photo `page` is: the one with the ingredients, or the first */ at: number; /** the front, when one was among the photos */ front?: Front; /** which photo that was */ frontAt?: number; bad: Bad[] }
+export type Reading = { /** the largest words, which are usually the name */ name: string; text: string; /** every look at the photos: its words, and how sure their weakest letter is */ looks: [string, number][][]; sure: number; words: Spot[]; page: string; zoom: { star?: Close; note?: Close }; /** patches with print that we could not read */ dim: Box[]; /** whole lines that were there but too unclear to use */ lost: number; /** what is wrong with the photo itself */ why: Why | null; /** which photo `page` is: the one with the ingredients, or the first */ at: number; /** the front, when one was among the photos */ front?: Front; /** which photo that was */ frontAt?: number; bad: Bad[] }
 /** Letters in words the reader is confident about. Sideways or upside-down print gives almost none. */
 const clear = (w: Word) => w.confidence > 65 && /^\W*[a-z]{3,}\W*$/i.test(w.text)
 /** A box around the words that look like the ingredients and their warning, or null. */
@@ -143,12 +143,12 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
   const step = (n: number) => { alive(); if (!over) onStep(1 - 0.5 ** (pass + n)) }
   const bad: Bad[] = [], out: string[] = [], sides: { i: number; text: string; sure: number; many: boolean; lost: number; back: boolean; front: Front }[] = [], hunts: (() => Promise<void>)[] = []
   let words: Spot[] = [], page = '', at = 0, zoom: Reading['zoom'] = {}, name = '', dim: Box[] = [], why: Why | null = null, front: Front | undefined, frontAt: number | undefined, first: unknown
-  let used: HTMLCanvasElement[] = []
+  let used: HTMLCanvasElement[] = []; const looks: Reading['looks'] = []
   const tidyUp = () => { used.forEach(free); used = [] }
   const look = async (i: number, f: Blob | string, max: number, turn: number, part?: Box, faint = false) => {
     const w = await within(reader(alive)).catch((e) => { throw stop.aborted || e instanceof Broke || /fetch|network|load failed|\.gz \d/i.test(String(e?.message ?? e)) ? e : new Broke(String(e)) }), c = await within(toCanvas(f, max, turn, part)); used.push(c); if (faint) lift(c); if (see) see({ page: small(c), photo: i })
     const data = await within(w.recognize(c, step, (s) => { alive(); if (!over) see?.(s) })).catch((e) => { throw stop.aborted || e instanceof Broke ? e : new Broke(String(e?.message ?? e)) }), all = data.words
-    pass++
+    pass++; looks.push(all.map((w) => [w.text, Math.round(w.low)]))
     // a line we are unsure of still counts when it may be about an allergy: the rules ask about odd words
     const maybe = data.lost.filter((l) => /cont|trace|aller|may /i.test(l) || ALLERGENS.some((a) => check(l, a)))
     return { c, turn, lie: data.turn, all, lost: data.lost.length, text: [data.text, ...maybe].join('\n'), sure: data.confidence, good: all.filter(clear).reduce((n, x) => n + x.text.length, 0) }
@@ -231,7 +231,7 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
     const swap = !front && sides.length > 1 && !sides[0].back && sides.some((x) => x.back && isFront(photos[x.i])) ? sides[0] : undefined, count = sides.filter((x) => x !== swap)
     if (swap) { front = swap.front; frontAt = swap.i }
     const all = around(sides.map((x) => x.text)), dated = !!details([all, ...out].join('\n')).useBy
-    return { text: [all, ...out].join('\n'), sure: Math.min(100, ...count.filter((x) => x.i === at || x.many).map((x) => x.sure)), words, page, zoom, name, dim, lost: count.reduce((n, x) => n + x.lost, 0), why, at, front, frontAt, bad: bad.filter((x) => x.i !== swap?.i && (x.why !== 'date' || !dated)) }
+    return { text: [all, ...out].join('\n'), looks, sure: Math.min(100, ...count.filter((x) => x.i === at || x.many).map((x) => x.sure)), words, page, zoom, name, dim, lost: count.reduce((n, x) => n + x.lost, 0), why, at, front, frontAt, bad: bad.filter((x) => x.i !== swap?.i && (x.why !== 'date' || !dated)) }
   } catch (e) { if (busy < 2) shut(); throw e } finally { over = true; clearInterval(tick); stop.removeEventListener('abort', halt); if (!--busy) { mark(false); clearTimeout(sleep); sleep = setTimeout(shut, 4000) } }
 }
 const isFront = (p: Photo) => typeof p === 'object' && 'src' in p && !!p.front

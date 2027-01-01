@@ -353,3 +353,7 @@ button:not(.btn, .round, .chip, .card, .row) { transition: scale .14s var(--out)
 :is(.home, .food, .printv, .people, .settings, .searchv)::after, .none::before { content: ''; display: block; height: 132px; margin-top: 16px; background: url(/img/doodles-ink.svg) 0 -60px / 380px 520px; mask-image: linear-gradient(transparent, #000 40%, transparent); pointer-events: none; } :root[data-theme='dark'] :is(.home, .food, .printv, .people, .settings, .searchv)::after { background-image: url(/img/doodles-lime.svg); opacity: .5; } .none::before { height: 72px; width: 100%; }
 .gsize { display: grid; gap: 8px; text-align: left; }
 .scan::before { mask-image: linear-gradient(transparent 300px, #000 360px); }
+/* how sure we are: an icon and words, never colour alone */
+.sure { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; padding: 1px 8px 1px 5px; border-radius: 8px; background: var(--sunk); color: var(--ink); font: 400 calc(14px * var(--k)) / 1.4 var(--body); white-space: nowrap; }
+.sure svg { width: 14px; height: 14px; stroke-width: 2.6; } .sure[data-l='clear'] { background: var(--ok-bg); color: var(--ok); } .sure[data-l='check'] { background: var(--warn-bg); color: var(--warn); font-weight: 700; }
+.litv dd { display: grid; justify-items: start; gap: 4px; } .person small .sure { margin: 2px 0; } .nums .sure { display: flex; width: fit-content; margin: 4px 0; } .saltbar .sure { width: fit-content; } .big .sure { margin-left: 8px; } .how { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }

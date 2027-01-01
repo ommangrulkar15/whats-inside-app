@@ -20,6 +20,9 @@ The website with the story and the demo: https://ommangrulkar15.github.io/whats-
 |---|---|
 | `src/engine.ts`, `claims.ts`, `details.ts`, `mark.ts`, `clear.ts` | The rules: allergy words, numbers, stars, dates and prices, bad photos |
 | `src/read.ts`, `barcode.ts`, `reader*.ts`, `public/reader` | Photo to words, on the phone, and what happened to the barcode. Front, back and date are only hints: a photo with the ingredients is always read in full. PaddleOCR models (Apache-2.0), onnxruntime-web (MIT) |
+| `src/label.ts` | Which part of the label each line belongs to. A food word outside the list and the warnings is asked about, never dropped |
+| `src/level.ts` | How sure we are of each result: read clearly, please check, or not found. A result is "read clearly" only when it stays the same without the words that have a letter under 80% |
+| `src/codes.ts` | Barcode numbers, also the short UPC-E kind, and the answers of the free list, kept on the phone for 30 days |
 | `src/db.ts`, `saved.ts`, `store.tsx` | Saving on the phone, and refusing damaged data |
 | `src/phone.ts`, `sw.js`, `vite.config.ts` | Home screen, offline, what the page may load |
 | `src/screens.tsx`, `sheets.tsx`, `about.tsx`, `crop.tsx`, `front.tsx`, `camera.tsx`, `print.tsx`, `tips.tsx`, `quick.tsx`, `ai.tsx`, `ui.tsx` | Screens |

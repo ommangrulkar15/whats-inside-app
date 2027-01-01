@@ -323,3 +323,16 @@ test('a barcode is asked about once, in version 3 of the list, and never again f
   for (let i = 0; i < 2; i++) { await x.tab('Scan'); await x.p.getByRole('button', { name: /Use the barcode/ }).click(); await x.p.getByLabel('Number under the barcode').fill('8901234567890'); await x.p.getByRole('button', { name: 'Look it up' }).click(); await x.p.getByRole('dialog', { name: /Check what we read|What we read/ }).or(x.p.getByRole('dialog').getByLabel('Name', { exact: true })).first().waitFor(); await x.p.keyboard.press('Escape'); await x.p.waitForTimeout(400); await back(x) }
   assert.deepEqual(asked, ['/api/v3/product/8901234567890']); x.errors.splice(0); await x.close()
 })
+test('every result says how sure we are: read clearly, please check, or not found', async () => {
+  const x = await phone(), out = process.env.SHOTS; await x.tab('Scan'); await snap(x, await picture(x, 'img/b-noodles.webp')); await readNow(x)
+  const dl = x.p.locator('.litv dl'); await dl.waitFor({ timeout: 60000 }); assert.equal(await dl.locator('.sure').count(), await dl.locator('dt').count(), 'one label for each result')
+  for (const t of await dl.locator('.sure').allInnerTexts()) assert.match(t, /^(Read clearly|Please check|Not found)$/)
+  await x.p.waitForTimeout(900); if (out) await x.p.screenshot({ path: `${out}/level-read.png` })
+  await x.p.getByRole('button', { name: /Show me the answer|Show what we could read/ }).click(); await x.p.locator('.answer .sure').first().waitFor(); await x.p.waitForTimeout(900); if (out) await x.p.screenshot({ path: `${out}/level-answer.png` })
+  await x.p.getByRole('button', { name: 'Nutrition', exact: true }).click(); await x.p.waitForTimeout(700); if (out) await x.p.screenshot({ path: `${out}/level-numbers.png` })
+  const k = (await saved(x)).packs.find((p) => p.source === 'photo'); assert.ok(Array.isArray(k.weak)); await x.close()
+  // the same pack, with a few letters the camera was unsure of
+  const y = await phone(); await kitchen(y, one({ ...k, id: 'a', name: 'Noodles', weak: ['wheat', 'maida', '428', '7.6', '06/06/27'], partly: false }, [{ id: 'k', name: 'Tara', avoids: ['Wheat'] }])); await open(y, 'Noodles'); await y.p.locator('.answer .sure').first().waitFor(); await y.p.waitForTimeout(900); if (out) await y.p.screenshot({ path: `${out}/level-answer2.png` })
+  assert.ok((await y.p.locator('.answer .sure').allInnerTexts()).filter((t) => t === 'Please check').length > 1); await y.p.getByRole('button', { name: 'Nutrition', exact: true }).click(); await y.p.waitForTimeout(700); if (out) await y.p.screenshot({ path: `${out}/level-numbers2.png` })
+  assert.equal(await y.p.getByRole('dialog').locator('.sure').filter({ hasText: 'Please check' }).count(), 3); await y.close()
+})

@@ -5,7 +5,8 @@ import { ALLERGENS, check, daysLeft, todayIso } from './engine.ts'
 import { WHERE, barcodeSays, details, goodCode, type Details } from './details.ts'
 import { kindOf, type Pack } from './data.ts'
 import { endDay, printedDay, useStore } from './store.tsx'
-import { Btn, buzz, useNav } from './ui.tsx'
+import { levelsOf } from './level.ts'
+import { Btn, Sure, buzz, useNav } from './ui.tsx'
 import { Crop } from './crop.tsx'
 import { Line } from './sheets.tsx'
 import { Choose, phone } from './camera.tsx'
@@ -83,10 +84,10 @@ export function AboutLines({ p }: { p: Pack }) {
 function About({ p }: { p: Pack }) {
   const { d } = useStore(), { sheet, close, say } = useNav(), save = (q: Pack) => { d({ t: 'pack', pack: q }); buzz(); say('Saved'); close() }, edit = () => sheet('About this pack', <InfoSheet p={p} save={save} />), hunt = () => sheet('Find the date', <DateHunt p={p} save={save} />)
   const end = endDay(p), t = todayIso(), n = end ? daysLeft(end) : undefined, all = end && p.madeOn ? daysLeft(end, p.madeOn) : 0, done = all > 0 ? Math.min(1, Math.max(0, daysLeft(t, p.madeOn!) / all)) : 0, money = (v: number) => `₹${v % 1 ? v.toFixed(2) : v}`
-  const rows: [string, ReactNode, (() => void)?][] = [
+  const lv = levelsOf(p), rows: [string, ReactNode, (() => void)?][] = [
     ['Packed on', p.madeOn ? printedDay(p.madeOn, p.madeMonth) : undefined, hunt],
-    ['Use by', p.useBy ? <>{printedDay(p.useBy, p.useByMonth)}{p.dateHow === 'order' && <em>Please check</em>}{p.dateHow === 'sum' && <em>Worked out</em>}</> : undefined, hunt],
-    ['Price on the pack', p.mrp !== undefined ? <>{money(p.mrp)}{p.unitPrice && <em>{p.unitPrice}</em>}</> : undefined, edit],
+    ['Use by', p.useBy ? <>{printedDay(p.useBy, p.useByMonth)}{p.dateHow === 'sum' && <em>Worked out</em>}{p.dateBy !== 'you' && <Sure l={lv?.useBy ?? (p.dateHow === 'order' ? 'check' : undefined)} />}</> : undefined, hunt],
+    ['Price on the pack', p.mrp !== undefined ? <>{money(p.mrp)}{p.unitPrice && <em>{p.unitPrice}</em>}<Sure l={lv?.mrp} /></> : undefined, edit],
     ['You paid', p.paid !== undefined ? <>{money(p.paid)}{p.mrp && p.paid < p.mrp ? <em>{money(+(p.mrp - p.paid).toFixed(2))} less</em> : null}</> : undefined, edit],
     ['Weight', p.grams ? `${p.grams} ${p.unit ?? 'g'}` : undefined], ['Batch', p.batch], ['Barcode', p.code], ['Free public list', p.web === null ? 'Not on the list yet' : p.web ? <button type="button" onClick={() => sheet('From the free public list', <WebSheet p={p} />)}>{extra(p).length ? `Also names ${extra(p).join(', ')}` : 'See what it says'}</button> : undefined], ['FSSAI licence', p.licence], ['Customer care', p.care],
   ]

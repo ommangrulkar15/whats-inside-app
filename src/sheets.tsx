@@ -3,8 +3,9 @@ import { motion } from 'motion/react'
 import { Pencil, Share2, Volume2, Trash2, ChevronRight, CircleCheck, Eraser } from 'lucide-react'
 import { addsUp, ALLERGENS, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, unclear, type Nutrition } from './engine.ts'
 import { KINDS, PRACTICE, kindName, kindOf, nameless, type Pack, type Practice } from './data.ts'
+import { levelsOf } from './level.ts'
 import { day, endDay, useStore, printedDay } from './store.tsx'
-import { Btn, Chip, Img, MarkIcon, Seg, Switch, buzz, judge, uid, useNav } from './ui.tsx'
+import { Btn, Chip, Img, MarkIcon, Seg, Sure, Switch, buzz, judge, uid, useNav } from './ui.tsx'
 import { Hold } from './alive.tsx'
 
 const one = (n: number) => (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, '')
@@ -59,13 +60,14 @@ export function IngredientsSheet({ p }: { p: Pack }) {
 export const SUM = 'Fat, carbohydrate and protein should make the printed calories, and here they do not. One may be wrong, so compare them with the pack.'
 const ROWS: [keyof Nutrition, string][] = [['sugar', 'Total sugars'], ['satfat', 'Saturated fat'], ['added', 'Added sugars'], ['fat', 'Total fat'], ['fibre', 'Fibre'], ['carbs', 'Carbohydrate'], ['protein', 'Protein']]
 export function NutritionSheet({ p }: { p: Pack }) {
-  const [by, set] = useState<'100' | 'pack'>('100'), u = p.unit ?? 'g', k = by === 'pack' && p.grams ? p.grams / 100 : 1, n = p.nut
+  const [by, set] = useState<'100' | 'pack'>('100'), u = p.unit ?? 'g', lv = levelsOf(p), ask = (k: keyof Nutrition) => lv?.nut[k] === 'check' && <Sure l="check" />, k = by === 'pack' && p.grams ? p.grams / 100 : 1, n = p.nut
   if (!Object.keys(n).length) return <><p>We could not read any numbers on this pack.</p><Correct p={p} /></>
   return <>{p.grams && <Seg label="Amount" on={by} set={set} of={[['100', `Per 100 ${u}`], ['pack', `Whole ${p.grams} ${u}`]]} />}
+    {lv && addsUp(n) !== false && <p className="how"><Sure l={lv.table} />{lv.table === 'check' ? 'Compare the marked numbers with your pack' : 'No digit looked unclear to us'}</p>}
     {addsUp(n) === false && <><p className="note warn"><b>Please check these numbers.</b> {SUM}</p><Correct p={p} /></>}
-    {n.kcal !== undefined && <div className="big"><strong>{Math.round(n.kcal * k)}</strong><small>kcal</small></div>}
-    {n.sodium !== undefined && <div className="saltbar"><b>{one(salt(n.sodium * k))} g salt</b><small>{saltShare(n.sodium * k)}% of the 5 g a day the WHO suggests for an adult</small><i><motion.u initial={{ width: 0 }} animate={{ width: `${Math.min(100, saltShare(n.sodium * k))}%` }} transition={{ type: 'spring', stiffness: 120, damping: 22 }} /></i></div>}
-    <dl className="nums">{ROWS.filter(([r]) => n[r] !== undefined).map(([r, l]) => <div key={r}><dt>{l}</dt><dd>{one(n[r]! * k)} g</dd></div>)}</dl>
+    {n.kcal !== undefined && <div className="big"><strong>{Math.round(n.kcal * k)}</strong><small>kcal</small>{ask('kcal')}</div>}
+    {n.sodium !== undefined && <div className="saltbar"><b>{one(salt(n.sodium * k))} g salt</b>{ask('sodium')}<small>{saltShare(n.sodium * k)}% of the 5 g a day the WHO suggests for an adult</small><i><motion.u initial={{ width: 0 }} animate={{ width: `${Math.min(100, saltShare(n.sodium * k))}%` }} transition={{ type: 'spring', stiffness: 120, damping: 22 }} /></i></div>}
+    <dl className="nums">{ROWS.filter(([r]) => n[r] !== undefined).map(([r, l]) => <div key={r}><dt>{l}</dt><dd>{one(n[r]! * k)} g{ask(r)}</dd></div>)}</dl>
     <p className="fine">{by === 'pack' ? 'Worked out from the per 100 figures. ' : 'As printed. '}Salt is sodium × 2.5.</p></>
 }
 
