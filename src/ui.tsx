@@ -1,7 +1,7 @@
 import { animate, motion, useMotionValue, useReducedMotion, type HTMLMotionProps } from 'motion/react'
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, Eye, Minus, X } from 'lucide-react'
-import { ALLERGENS, checkAll, clash, dietCheck, unclear, type Diet, type Find, type Mark } from './engine.ts'
+import { ALLERGENS, checkAll, clash, dietCheck, noWarning, unclear, type Diet, type Find, type Mark } from './engine.ts'
 import { asFlavour } from './claims.ts'
 import { SAYS, type Level } from './level.ts'
 import { day, endDay, left, printedDay } from './store.tsx'
@@ -113,7 +113,7 @@ export function judge(p: Pack, people: Person[]): Verdict {
 function verdict(p: Pack, people: Person[]): Verdict {
   const web = p.source === 'web', typed = p.source === 'typed', where = web ? 'in the web listing' : typed ? 'typed by you' : 'printed on the pack', real = !web && !typed, has = p.text.trim().length > 0
   // a word in the warning sentence that we cannot make sense of could be the one that matters
-  const blur = unclear(p.text)[0], part = !!p.partly && p.checked === false, lost = part ? '. We could not read all of it. Please check the pack' : blur ? `. We could not make out “${blur}” in the warning. Please check the pack` : ''
+  const blur = unclear(p.text)[0], part = !!p.partly && p.checked === false, lost = part ? '. We could not read all of it. Please check the pack' : blur ? `. We could not make out “${blur}” in the warning. Please check the pack` : p.source === 'photo' && p.checked === false && noWarning(p.text) ? '. We did not see an allergy line in your photos. Please look for one on the pack' : ''
   const allergy = (person: Person): Omit<Row, 'diet' | 'flag'> => {
     const finds = checkAll(p.text, person.avoids), top = finds[0]
     // the free list names something the photo did not show: never stay silent about that

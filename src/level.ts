@@ -1,10 +1,10 @@
 // How sure we are of each result. The same rules run a second time, without the words the camera read badly.
 // A result that is still the same was read clearly. Anything else is for the person to check.
-import { details } from './details.ts'
+import { details, weight } from './details.ts'
 import { addsUp, ALLERGENS, checkAll, flatLabel, HEAD, readNutrition, type Nutrition } from './engine.ts'
 
 export type Level = 'clear' | 'check' | 'none'
-export type Read = { source: string; text: string; nut: Nutrition; weak?: string[]; partly?: boolean; checked?: boolean; useBy?: string; dateHow?: string; dateBy?: string; mrp?: number; batch?: string }
+export type Read = { source: string; text: string; nut: Nutrition; weak?: string[]; partly?: boolean; checked?: boolean; useBy?: string; dateHow?: string; dateBy?: string; mrp?: number; batch?: string; grams?: number }
 export const SAYS: Record<Level, string> = { clear: 'Read clearly', check: 'Please check', none: 'Not found' }
 
 const key = (t: string) => t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}%]+$/gu, '')
@@ -31,7 +31,7 @@ export function levels(p: Read) {
     /** the groups somebody should look at */ doubt, list: (!HEAD.test(p.text) && !flatLabel(p.text).items.length ? 'none' : ours && p.partly ? 'check' : 'clear') as Level,
     allergy: (!finds.length ? 'none' : doubt.size ? 'check' : 'clear') as Level,
     table: (!all.length ? 'none' : all.includes('check') ? 'check' : 'clear') as Level, nut: each,
-    useBy: p.dateBy === 'you' ? 'clear' as Level : same(p.useBy, d?.useBy?.iso, p.dateHow === 'order'), mrp: same(p.mrp, d?.mrp), batch: same(p.batch, d?.batch),
+    useBy: p.dateBy === 'you' ? 'clear' as Level : same(p.useBy, d?.useBy?.iso, p.dateHow === 'order'), mrp: same(p.mrp, d?.mrp), batch: same(p.batch, d?.batch), grams: same(p.grams, d && weight(text)?.grams),
   }
 }
 /** Only for what the camera read and nobody compared yet. Packs from before we kept this get no label: we do not know. */

@@ -5,7 +5,7 @@ import type { Reader, Seen, Word } from './reader.ts'
 import { ALLERGENS, CHOICES, HEAD, addsUp, around, check, flatLabel, readNutrition, withTable, type Nutrition } from './engine.ts'
 import { full, known, learn } from './codes.ts'
 import type { Barcode, BarcodeNow } from './barcode.ts'
-import { details } from './details.ts'
+import { details, stampLeft } from './details.ts'
 import { findMark } from './mark.ts'
 
 type Box = { x: number; y: number; w: number; h: number }
@@ -70,10 +70,21 @@ export function listBox(words: Spot[]): Box | null {
 }
 /** The part of the photo around "MRP", "Pkd.", "Exp." and "see below", with room under it for the stamp. */
 export function dateBox(words: Spot[], wide = false): Box | null {
-  const l = words.filter((x) => /^\W*(?:m\.?r\.?p|packed|pkd|pkg|exp(?:iry)?\b|mfd|mfg|batch|lot\b|usp|b\.?n\b|expiry|packaging|below|taxes)/i.test(x.text)); if (l.length < 2) return null
-  const x = Math.max(0, Math.min(...l.map((o) => o.x)) - 0.06), y = Math.max(0, Math.min(...l.map((o) => o.y)) - 0.03), r = Math.min(1, Math.max(...l.map((o) => o.x + o.w)) + (wide ? 0.26 : 0.08)), d = Math.min(1, Math.max(...l.map((o) => o.y + o.h)) + 0.2)
+  const all = words.filter((x) => /^\W*(?:m\.?r\.?p|packed|packing|pkd|pkg|exp(?:iry)?\b|mfd|mfg|batch|lot\b|usp|b\.?n\b|expiry|packaging|below|taxes|before\b)/i.test(x.text)).sort((a, b) => a.y - b.y)
+  // the same words also stand in sentences far away. The stamp is where most of them are close together
+  const l = all.map((o) => all.filter((q) => q.y >= o.y && q.y - o.y < 0.18)).sort((a, b) => b.length - a.length)[0] ?? []; if (l.length < 2 && !/before|expiry/i.test(l[0]?.text ?? '')) return null
+  const x = Math.max(0, Math.min(...l.map((o) => o.x)) - 0.06), y = Math.max(0, Math.min(...l.map((o) => o.y)) - 0.03), r = Math.max(...l.map((o) => o.x + o.w)) + (wide ? 0.6 : 0.08), d = Math.max(...l.map((o) => o.y + o.h)) + 0.25
   return { x, y, w: r - x, h: d - y }
 }
+/** A strip with print that runs up the side of the pack, where many pouches have their stamp. In the photo as it is, before a turn. */
+export function sideBox(words: Spot[], W: number, H: number): Box | null {
+  const up = words.filter((o) => o.h * H > o.w * W * 1.5 && o.text.replace(/[^a-z\d]/gi, '').length > 2); if (!up.length) return null
+  // the strip with the most of it
+  const l = up.map((o) => up.filter((q) => Math.abs(q.x + q.w / 2 - o.x - o.w / 2) < 0.06)).sort((a, b) => b.reduce((n, q) => n + q.h, 0) - a.reduce((n, q) => n + q.h, 0))[0], x = Math.max(0, Math.min(...l.map((o) => o.x)) - 0.05), r = Math.min(1, Math.max(...l.map((o) => o.x + o.w)) + 0.05)
+  return { x, y: 0, w: r - x, h: 1 }
+}
+/** The same part after one more quarter turn, clockwise. */
+export const turned = (b: Box): Box => ({ x: 1 - b.y - b.h, y: b.x, w: b.h, h: b.w })
 /** The part of the photo with the nutrition table, with room for its numbers, which stand to the right of the names. */
 export function tableBox(words: Spot[]): Box | null {
   const l = words.filter((x) => /^\W*(?:energy|protein|carbohyd|total|satur|added|trans|sodium|cholest)[^,]*$/i.test(x.text))
@@ -109,8 +120,8 @@ function close(c: HTMLCanvasElement, x: number, y: number, size: number): Close 
   o.getContext('2d')!.drawImage(c, x - size / 2, y - size / 2, size, size, 0, 0, 260, 260)
   return { src: o.toDataURL('image/webp', 0.8), x: x / c.width, y: y / c.height }
 }
-/** `first`, and those lines of `rest` that name a food `first` lost. */
-const merge = (first: string, rest: string) => [first, ...rest.split('\n').filter((l) => [...ALLERGENS, ...CHOICES].some((a) => check(l, a) && !check(first, a)))].join('\n')
+/** `first`, and those lines of `rest` that name a food, or hold a stamp, that `first` lost. */
+const merge = (first: string, rest: string) => [...new Set([first, ...rest.split('\n').filter((l) => [...ALLERGENS, ...CHOICES].some((a) => check(l, a) && !check(first, a))), ...stampLeft(first, rest)])].join('\n')
 /** The page as the reader sees it, for the person who waits. */
 const small = (c: HTMLCanvasElement) => { const k = Math.min(1, 900 / Math.max(c.width, c.height)), o = document.createElement('canvas'); o.width = c.width * k; o.height = c.height * k; o.getContext('2d')!.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL('image/webp', 0.7) }
 /** One reader, kept for the next photo of the same pack and then let go. It holds a lot of memory, and phones close apps that do. */
@@ -182,13 +193,13 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
     if (best.lie) { best = await look(i, f, 2200, best.lie); if (best.lie) best.sure = 0 }
     // print that fills only a small part of the photo is read again, larger. Each look costs a phone many seconds, so only then
     const seen = best.all.filter(clear), edge = (k: 'x0' | 'x1' | 'y0' | 'y1', q: number) => { const l = seen.map((x) => x.bbox[k]).sort((a, b) => a - b); return l[Math.round((l.length - 1) * q)] }
-    let text = best.text, part: Box = { x: 0, y: 0, w: 1, h: 1 }
+    const whole = { words: spots(best), W: best.c.width, H: best.c.height }; let text = best.text, part: Box = { x: 0, y: 0, w: 1, h: 1 }
     if (seen.length > 7) {
       const { width: W, height: H } = best.c, x0 = Math.max(0, edge('x0', 0.03) / W - 0.12), y0 = Math.max(0, edge('y0', 0.03) / H - 0.04), x1 = Math.min(1, edge('x1', 0.97) / W + 0.12), y1 = Math.min(1, edge('y1', 0.97) / H + 0.04)
       // a line of the first look stays when it names a food the closer look lost
       if ((x1 - x0) * (y1 - y0) < 0.4) { const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, near = await look(i, f, 2400, best.turn, box); if (near.good >= best.good * 0.8) { text = merge(near.text, best.text); part = box; best = near } }
     }
-    const { turn } = best, at01 = spots(best), list = best.sure < 85 ? listBox(at01) : null, inside = (b: Box): Box => ({ x: part.x + b.x * part.w, y: part.y + b.y * part.h, w: b.w * part.w, h: b.h * part.h })
+    const { turn } = best, at01 = spots(best), list = best.sure < 85 ? listBox(at01) : null, inside = (b: Box): Box => { const x = part.x + b.x * part.w, y = part.y + b.y * part.h; return { x, y, w: Math.min(1 - x, b.w * part.w), h: Math.min(1 - y, b.h * part.h) } }
     // packs print in columns, and reading straight across mixes them: look at the ingredients alone.
     // `sure` stays that of the wider look, because a warning may be printed outside this box
     if (list && list.w * list.h < 0.7) text = merge((await look(i, f, 2400, turn, inside(list))).text, text)
@@ -207,11 +218,17 @@ export async function readPhotos(photos: Photo[], onStep: (done: number) => void
     }
     // the date and the price are often in a box of their own, faint and small. Look there again, closer,
     // but only when no photo has them. The last try is wider: on some packs the price stands far to the right of its name
-    hunts.push(async () => { for (const [faint, box] of [[false, dateBox(at01)], [true, dateBox(at01)], [false, dateBox(at01, true)]] as const) {
+    hunts.push(async () => { for (const [faint, box] of [[false, dateBox(at01)], [false, dateBox(at01, true)], [true, dateBox(at01, true)]] as const) {
       const has = details([...sides.map((x) => x.text), ...out].join('\n')); if (!box || (has.useBy && has.mrp !== undefined)) return
       const near = await look(i, f, 1500, turn, inside(box), faint), more = details(near.text); tidyUp()
-      if ((!has.useBy && more.useBy) || (has.mrp === undefined && more.mrp !== undefined)) { side.text += `\n${near.text}`; return }
-    } })
+      if ((!has.useBy && more.useBy) || (!has.packed && more.packed) || (has.mrp === undefined && more.mrp !== undefined)) side.text += `\n${near.text}`
+    }
+      // still no date: the stamp may run up the side, too small to be found in the whole photo
+      if (details([...sides.map((x) => x.text), ...out].join('\n')).useBy) return
+      const strip = sideBox(whole.words, whole.W, whole.H); if (!strip) return
+      const box = turned(strip); let up = await look(i, f, 2000, (turn + 1) % 4, box); if (up.lie === 2) up = await look(i, f, 2000, (turn + 3) % 4, turned(turned(box)))
+      const more = details(up.text); if (more.useBy || more.packed || more.mrp !== undefined) side.text += `\n${up.text}`; tidyUp()
+    })
   }
   try {
     for (const [i, p] of photos.entries()) for (let again = false; ; again = true) {
@@ -238,11 +255,15 @@ const isFront = (p: Photo) => typeof p === 'object' && 'src' in p && !!p.front
 
 /** The veg or non-veg mark on any of these photos, with a picture of it. */
 export async function seeMark(files: Blob[]): Promise<{ mark: 'veg' | 'nonveg'; markPic: string } | undefined> {
+  // brown print can look like a mark by chance, a green one hardly can, and no pack prints both: so green on any side settles it
+  let brown: { mark: 'veg' | 'nonveg'; markPic: string } | undefined
   for (const f of files) {
     const c = await toCanvas(f, 2000, 0, undefined, 1), m = findMark(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height)
     const got = m && { mark: m.mark, markPic: close(c, m.x, m.y, m.size * 1.7).src }; free(c)
-    if (got) return got
+    if (got?.mark === 'veg') return got
+    brown ??= got ?? undefined
   }
+  return brown
 }
 type Find = InstanceType<typeof import('barcode-detector/ponyfill').BarcodeDetector>
 const LINES = { formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] as ('ean_13' | 'ean_8' | 'upc_a' | 'upc_e')[] }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { around, addsUp, withTable, check, checkAll, unclear, readDate, readNutrition, readAdditives, daysLeft, saltShare, firstIngredient, tidy, search, flatLabel, dietCheck, clash, foundWords, byDay, dayName, logFrom, stamp, trim, type Did } from './engine.ts'
+import { noWarning, around, addsUp, withTable, check, checkAll, unclear, readDate, readNutrition, readAdditives, daysLeft, saltShare, firstIngredient, tidy, search, flatLabel, dietCheck, clash, foundWords, byDay, dayName, logFrom, stamp, trim, type Did } from './engine.ts'
 
 const salted = 'Ingredients: Potatoes (62%), Edible Vegetable Oil (Palmolein), Iodised Salt, Antioxidant (INS 319). May contain traces of nuts.'
 const masala = 'Potatoes, Seasoning [Wheat Flour, Sugar]. Contains wheat. May contain traces of peanuts.'
@@ -294,4 +294,72 @@ test('numbers that slipped one row go back only when they make the printed calor
 })
 test('numbers in a running sentence', () => {
   const n = readNutrition('PER 100 g PRODUCT, PER SERVE, RDA/SERVE: ENERGY (kcaI)-285,57,3%;PROTEIN(g)-0.3,0.1; CARBOHYDRATE (g)- 70.5, 14.1, [TOTAL SUGARS (g)- 68.1, 13.6; TOTAL FAT (g)- 0.1, TRACE'); assert.deepEqual([n.kcal, n.protein, n.carbs, n.sugar, n.fat], [285, 0.3, 70.5, 68.1, 0.1]); assert.equal(readNutrition('Energy 100 kcal, Protein 3,4 g').protein, 3.4)
+})
+test('"treenuts" in one word is a warning about tree nuts', () => {
+  for (const w of ['Treenuts', 'Tree nuts', 'Tree-nuts', 'TREENUT', 'tree  nuts', 'Tre nuts', 'Treenut']) assert.ok(['may', 'unsure'].includes(check(`Contains Peanuts, Milk. May contain ${w}`, 'Tree nuts')?.kind ?? ''), w)
+  assert.equal(check('Made in the facility that\nprocesses Peanuts, Treenuts', 'Tree nuts')?.kind, 'may')
+  assert.equal(check('May contain treenuts', 'nuts')?.kind, 'may'); assert.equal(check('May contain treenuts', 'cashew')?.kind, 'may')
+})
+test('a named nut is not a peanut, and makhana is not a nut', () => {
+  for (const t of ['Processed in a facility that also processes Tree Nuts.', 'Contains Cashew Nuts.', 'May contain Tree-nuts', 'Contains Hazel nuts, Pine Nuts', 'Contains treenuts']) assert.equal(check(t, 'Peanuts'), null, t)
+  // the bare word can be any nut
+  assert.equal(check('Contains nuts', 'Peanuts')?.kind, 'may'); assert.equal(check('May contain Tree Nuts and other nuts', 'Peanuts')?.kind, 'may'); assert.equal(check('May contain Ground Nuts', 'Peanuts')?.kind, 'may')
+  for (const t of ['Ingredients: Makhana (Fox Nuts) 70%, Olive Oil', 'Ingredients: Foxnuts, Salt', 'Ingredients: Fox nut, Lotus nuts']) { assert.equal(check(t, 'Tree nuts'), null, t); assert.equal(check(t, 'Peanuts'), null, t) }
+  assert.equal(check('Ingredients: Makhana (Fox Nuts), Almonds', 'Tree nuts')?.kind, 'contains')
+})
+test('food in a recipe or a serving tip is never counted as an ingredient', () => {
+  const k = (t: string, a = 'Milk') => check(t, a)?.kind
+  assert.equal(k('Ingredients:CoffeeBeans.Add1.5gcoffeepowderto150mlhotwater/milk.Add sugar totaste.'), undefined)
+  assert.equal(k('Ingredients: Tea. Add 2 tsp to 150 ml hot water or milk.'), undefined)
+  assert.equal(k('crackle V tsp mustard, curry leaves & add to dal', 'Mustard'), undefined)
+  assert.equal(k('Oats blends with milk/water'), undefined); assert.equal(k('Goes well with milk'), undefined)
+  // a whole recipe, with its words cut at the edge of the photo and no list of ingredients beside it: never stated
+  for (const t of ['TOMATO PASTA RECIPE\nHeat 1 tbsp of oil in a pan. Add 1 cup veg\ntsp mixed herbs, 2 tbsp. tomato sauce.\ned cheese. Cook till cheese melts. Ga\ncheese, coriander and mixed herbs and se\nNET WT.:', '4-5 minutes. Add tsp. chili powder,\nbsp grated cheese. Cook till cheese melts.']) assert.notEqual(k(t), 'contains', t)
+  // and real ingredients stay
+  assert.equal(k('Ingredients: Sugar, Milk Solids (12%), Salt. Cook for 5 minutes.'), 'contains'); assert.equal(k('Ingredients: Seasoning mix 12 g, milk solids'), 'contains'); assert.equal(k('Ingredients: Added flavour, 150 ml milk'), 'contains')
+  assert.equal(k('Cook for 5 minutes\nContains milk.'), 'contains'); assert.equal(k('Cook for 5 minutes, stir.\nIngredients: Wheat, milk powder'), 'contains')
+  assert.equal(k('Add 1 cup of milk.\nMay contain milk'), 'may')
+})
+test('the table: always the numbers for 100 g, and a serving is never passed off as them', () => {
+  // 100 g stands first, whatever the line above says
+  const oil = readNutrition('PER SERVE%\nNUTRITIONALINFORMATION PER 100g PER 14 g\nENERGY (kcal) 900 126.00 6.30\nPROTEIN (g) 0 0.00 0.00\nTOTAL FAT (g) 100 14.00 20.89\nSATURATED FAT (SFA)(g) (NMT) 12 1.68 7.63\nPOLYUNSATURATED FAT (g) 25 3.50')
+  assert.deepEqual([oil.kcal, oil.fat, oil.satfat], [900, 100, 12])
+  // two columns, and in one row the first number was not read: what is left may be the serving
+  const two = (row: string) => readNutrition(`Serving Size : 35 g\nPer 100g Per Serving\nEnergy (kcal) 380 133 7%\nProtein (g) 11 3.85\nCarbohydrate (g) 80 28\nTotal Fat (g) 1.2 0.42 0.6%\n${row}`)
+  assert.equal(two('Sodium (mg) 19 2%').sodium, undefined); assert.equal(two('Sodium (mg) 54 19 1%').sodium, 54); assert.equal(two('Sodium (mg) 0').sodium, 0); assert.equal(two('Sodium (mg) 19 %').sodium, undefined)
+  // unless its share of the day proves it: 35 g of it hold 7 g, and that is 32% of 22 g
+  assert.equal(two('Saturated Fat (g) 20 32%').satfat, undefined, 'more than all the fat'); assert.equal(two('Added Sugars (g) 20 14%').added, 20)
+  // "1oog" is 100 g, so nothing may be worked out from the serving
+  assert.equal(readNutrition('NUTRITIONAL INFORMATION\n1oog Per Serve 18.1.4\nServing size: 50g\nSaturated Fat (g) 6.2 14.1%').satfat, 6.2)
+  // a sentence about a day is not the table
+  assert.equal(readNutrition('Energy (kcall 900 122.85\nTotal Fat (g) 100 13.65\nSatuated Fat (g]. #NMT 31 4.23 19.23%\nbasis of 2000kcal energy, 67g total fat, 22g saturated fat, 2g trans fat, 50g').satfat, 31)
+  assert.equal(readNutrition('Energy (kcal) 385\nTras, Fat (g) 0 0%\nAdkded Sugars (g) 3').fat, undefined); assert.equal(readNutrition('Energy (kcal) 385\nAdkded Sugars (g) 3').sugar, undefined)
+})
+test('the table: a lost point is found by the sum, or the number is left out', () => {
+  const t = (r: string) => readNutrition(`ENERGY 502 Kcal\nPROTEIN 6.9 g\nCARBOHYDRATES 62.1 g\n${r}`)
+  assert.equal(t('TOTAL SUGARS 79 g\nTOTAL FAT 24.5 g').sugar, undefined, 'more sugar than carbohydrate'); assert.equal(t('TOTAL SUGARS 7.9 g\nTOTAL FAT 24.5 g').sugar, 7.9)
+  assert.equal(t('TOTAL FAT 245 g').fat, 24.5); assert.equal(t('TOTAL FAT 24.5 g').fat, 24.5)
+  // one of the two is wrong, and nothing says which
+  const n = readNutrition('Energy-449kcal, Protein-7.3g, Carbohydrate-79.3g, of which Total Sugars 5.5g, Added Sugars-23.6g, Total Fat-11.4g'); assert.deepEqual([n.sugar, n.added], [undefined, undefined])
+  // two numbers run together count only when they fit the serving
+  const s = (l: string) => readNutrition(`1 serve = 70 g\nPer 100 g Per serve\nEnergy (kcal) 384 269 13%\nProtein (g) 8.2 5.7 11%\nCarbohydrate (g) 59.6 41.7 16%\n${l}`).sodium
+  assert.equal(s('Sodium (mg) 1000.0700.0 29%'), 1000); assert.equal(s('Sodium (mg) 100.0700.0 29%'), undefined)
+})
+test('the table: a g that was read as 9, 0 or s', () => {
+  const n = readNutrition('ENERGY (kcal) 101\nPROTEIN (9) 2.8\nCARBOHYDRATE (0) 16.5\nTOTAL SUGARS (s) 16.5\nTOTAL FAT (9) 2.7'); assert.deepEqual([n.protein, n.carbs, n.sugar, n.fat], [2.8, 16.5, 16.5, 2.7])
+  const m = readNutrition('Energy, kcal 344 8.6\nProtien, g 21.4 20.0\nTotal Sugars. g 1.5\nTotal Fat g 28.0 21.0\nSaturated Fat. g 18.2 41.4\nSodium, mg 20 0.5'); assert.deepEqual([m.kcal, m.protein, m.sugar, m.fat, m.satfat, m.sodium], [344, 21.4, 1.5, 28, 18.2, 20])
+  const k = readNutrition('Energy 58.0 kcal 5.8\nProtein 3.1g 11.5\nCarbohydrate 4.69 7.1\nTotal Sugars 4.6g\nTotal Fat 3.0g\nAdded Sugars 0.09'); assert.equal(k.carbs, 4.6); assert.equal(k.added, 0)
+  assert.equal(readNutrition('Energy 642 kcal\nProtein 25.10 g\nTotal Sugars 5.51 g\nTotal Fat 55.05 g\nCarbohydrates 11.59 g').carbs, 11.59)
+  // where no other row has its g behind the number, 4.69 is 4.69
+  assert.equal(readNutrition('Energy (kcal) 58\nCarbohydrate (g) 4.69').carbs, 4.69)
+})
+test('a list with an allergen in it, and no allergy line: the app says so', () => {
+  assert.equal(noWarning('Ingredients: Refined Wheat Flour, Sugar, Salt\nStore in a cool place'), true)
+  for (const t of ['Ingredients: Wheat Flour, Sugar\nContains wheat', 'Ingredients: Wheat Flour, Salt\nALLERGEN STATEMENT', 'Ingredients: Wheat Flour, Sugar. May contain milk', 'Ingredients: Sugar, Salt, Rice', 'Ingredients: Milk Solids', '']) assert.equal(noWarning(t), false, t)
+  // these say "contains" and are no allergy line
+  assert.equal(noWarning('Ingredients: Wheat Flour, Soya, Spices (Contains Onion, Garlic)\nCONTAINS PERMITTED COLOUR'), true)
+})
+test('the table: rows are never moved to make a food of 12 calories', () => {
+  const n = readNutrition('150g/1 cup), salt and sugar as per taste\nServings Per Package : 5\nServing Size : 35 g\nPer 100g Per Serving\nEnergy (kcal) 380 133 7%\nProtein (g) 11 3.9\nCarbohydrate (g) 28\nTotal Sugars (g) 0\nAdded Sugars (g) 0 0%\nTotal Fat (g) 0.4 0.6%\nSaturated Fat (g) 0.2 0 0%\nTrans Fat (g) 0 0 0%\nSodium (mg) 19 %')
+  assert.equal(n.kcal, 380); assert.equal(n.protein, 11); assert.equal(n.carbs, undefined, '28 is the serving'); assert.equal(n.fat, undefined); assert.equal(n.sodium, undefined)
 })

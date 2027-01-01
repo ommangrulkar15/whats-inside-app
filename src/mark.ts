@@ -1,10 +1,12 @@
 // Finds the printed veg or non-veg mark in a photo by its shape: a filled dot (green) or triangle (brown), white around it, in a square line of the same colour.
 export type Found = { mark: 'veg' | 'nonveg'; /** the middle and the width of its square, in pixels */ x: number; y: number; size: number }
 type Tint = Float32Array
+/** Many packs print the green with a lot of blue in it. */
+const TEAL = 0.8
 /** How much more green, or red, a point is than the other colours, from 0 to 1. Works in shade and in sun alike. */
 function tint(d: ArrayLike<number>, n: number, red: boolean): Tint {
   const t = new Float32Array(n)
-  for (let i = 0; i < n; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], top = Math.max(r, g, b, 40); t[i] = red ? (r - Math.max(g, b)) / top : (g - Math.max(r, b)) / top }
+  for (let i = 0; i < n; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], top = Math.max(r, g, b, 40); t[i] = red ? (r - Math.max(g, b)) / top : (g - Math.max(r, b * TEAL)) / top }
   return t
 }
 const TURNS = 48
@@ -19,13 +21,14 @@ function square({ d, w, h, lamp }: Photo, cx: number, cy: number, r: number, red
   const known = paper.filter((p) => p >= 0); if (known.length < TURNS * 0.8) return 0
   const middle = (o: number) => known.map((p) => d[p + o]).sort((a, b) => a - b)[known.length >> 1], W = [middle(0), middle(1), middle(2)], top = Math.max(...W)
   // white in lamp light is still nearly white. The yellow of a pack is not: it has hardly any blue
-  if (Math.min(...W) < top * 0.52 || top < 60 || top < lamp * 0.42) return 0
-  const tone = (p: number) => { const R = d[p] / W[0], G = d[p + 1] / W[1], B = d[p + 2] / W[2], m = Math.max(R, G, B, 0.12); return red ? (R - Math.max(G, B)) / m : (G - Math.max(R, B)) / m }
+  // orange foil in the sun is nearly as light as paper, and black print on it looks brown: for a brown mark the paper must be whiter
+  if (Math.min(...W) < top * (red ? 0.62 : 0.52) || top < 60 || top < lamp * 0.42) return 0
+  const tone = (p: number) => { const R = d[p] / W[0], G = d[p + 1] / W[1], B = d[p + 2] / W[2], m = Math.max(R, G, B, 0.12); return red ? (R - Math.max(G, B)) / m : (G - Math.max(R, B * TEAL)) / m }
   const c0 = at(0, 0), ink = light(c0), ground = 0.3 * W[0] + 0.59 * W[1] + 0.11 * W[2]
   if (tone(c0) < (red ? 0.25 : 0.13) || ink > ground - 18) return 0
   // black print looks brown in lamp light, but it is much darker than the brown of the mark
   if (red && d[c0] / W[0] < 0.3) return 0
-  if (red) { const R = d[c0] / W[0], G = d[c0 + 1] / W[1], B = d[c0 + 2] / W[2]; /* brown leans to orange. The red of a logo or a band does not */ if ((G - B) / Math.max(0.01, R - Math.min(G, B)) < 0.06) return 0 }
+  if (red) { const R = d[c0] / W[0], G = d[c0 + 1] / W[1], B = d[c0 + 2] / W[2]; /* brown leans to orange. The red of a logo or a band does not */ if ((G - B) / Math.max(0.01, R - Math.min(G, B)) < 0.06) return 0; /* nor is it as bright as the red of a logo */ if (R > 0.85 && (R - Math.max(G, B)) / R > 0.6) return 0 }
   const hit: number[] = []; let white = 0, ends = 0
   for (let k = 0; k < TURNS; k++) {
     const a = (k * 2 * Math.PI) / TURNS, p0 = paper[k]
