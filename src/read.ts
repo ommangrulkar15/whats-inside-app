@@ -3,6 +3,7 @@ import type { Close } from './data.ts'
 import { middle, trouble, type Why } from './clear.ts'
 import type { Reader, Seen, Word } from './reader.ts'
 import { ALLERGENS, CHOICES, HEAD, addsUp, around, check, flatLabel, readNutrition, withTable, type Nutrition } from './engine.ts'
+import { full, known, learn } from './codes.ts'
 import type { Barcode, BarcodeNow } from './barcode.ts'
 import { details } from './details.ts'
 import { findMark } from './mark.ts'
@@ -244,10 +245,14 @@ export async function seeMark(files: Blob[]): Promise<{ mark: 'veg' | 'nonveg'; 
   }
 }
 type Find = InstanceType<typeof import('barcode-detector/ponyfill').BarcodeDetector>
-const LINES = { formats: ['ean_13', 'ean_8', 'upc_a'] as ('ean_13' | 'ean_8' | 'upc_a')[] }
+const LINES = { formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] as ('ean_13' | 'ean_8' | 'upc_a' | 'upc_e')[] }
 let own: Promise<Find | undefined> | undefined, ours: Promise<Find> | undefined
 /** The browser's own reader where it has one. */
-const theirs = async () => { const D = (window as unknown as { BarcodeDetector?: typeof import('barcode-detector/ponyfill').BarcodeDetector }).BarcodeDetector; return D && (await D.getSupportedFormats().catch(() => [] as string[]) as string[]).includes('ean_13') ? new D(LINES) : undefined }
+const theirs = async () => {
+  const D = (window as unknown as { BarcodeDetector?: typeof import('barcode-detector/ponyfill').BarcodeDetector }).BarcodeDetector; if (!D) return
+  // asking for a kind the browser does not know stops it, so it only gets the kinds it has
+  const has = await D.getSupportedFormats().catch(() => [] as string[]) as string[]; return has.includes('ean_13') ? new D({ formats: LINES.formats.filter((f) => has.includes(f)) }) : undefined
+}
 /** Ours, for iPhones, and for browsers whose own reader says it works and then does not. */
 const load = async () => {
   const [m, { default: file }] = await Promise.all([import('barcode-detector/ponyfill'), import('zxing-wasm/reader/zxing_reader.wasm?url')])
@@ -260,7 +265,7 @@ async function lines(c: HTMLCanvasElement) {
 }
 export async function readBarcode(f: Blob): Promise<string | null> {
   // on a photo of a whole pack the lines are very thin, so it is tried once more, larger
-  for (const size of [1600, 3200]) { const c = await toCanvas(f, size); try { const r = await lines(c); if (r[0]) return r[0].rawValue } finally { free(c) } }
+  for (const size of [1600, 3200]) { const c = await toCanvas(f, size); try { const r = await lines(c); if (r[0]) return full(r[0].rawValue, r[0].format === 'upc_e') } finally { free(c) } }
   return null
 }
 export type Coded = { code?: string; barcode: Barcode; web?: WebPack | null }
@@ -285,9 +290,14 @@ export async function searchName(words: string): Promise<Near[]> {
   const text = (x: unknown) => (typeof x === 'string' ? x.slice(0, 80) : '')
   return ((await r.json()).hits ?? []).map((h: Record<string, unknown>) => ({ code: text(h.code), name: text(h.product_name), brand: text(Array.isArray(h.brands) ? h.brands[0] : h.brands).replace(/^\w\w:/, ''), size: text(h.quantity) || undefined })).filter((h: Near) => h.code && h.name)
 }
-/** Open Food Facts, a free public list. Only the barcode number is sent. */
-export async function lookUp(code: string): Promise<WebPack | null> {
-  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,product_quantity,ingredients_text_en,ingredients_text,allergens_tags,traces_tags,nutriments,image_front_small_url,last_modified_t`)
+/** What the free public list says. The answer is kept on this phone, so the same pack is not asked about again. */
+export async function lookUp(short: string): Promise<WebPack | null> {
+  const code = full(short), kept = known(code); if (kept !== undefined) return kept
+  const web = await ask(code); learn(code, web); return web
+}
+/** Open Food Facts, API version 3: https://openfoodfacts.github.io/openfoodfacts-server/api/ Only the barcode number is sent. */
+async function ask(code: string): Promise<WebPack | null> {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}?fields=product_name,brands,product_quantity,ingredients_text_en,ingredients_text,allergens_tags,traces_tags,nutriments,image_front_small_url,last_modified_t`)
   if (r.status === 404) return null
   if (!r.ok) throw new Error('lookup ' + r.status)
   const j = await r.json(), p = j.product
