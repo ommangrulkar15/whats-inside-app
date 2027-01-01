@@ -36,4 +36,5 @@ test('the barcode line says what happened, and never hides a word the list adds'
   const code = '8901234567890', says = (p: object, more?: string[]) => { const b = barcodeSays({ source: 'photo', ...p }, more)!; return `${b.title}. ${b.note}` }
   assert.match(says({}), /^We could not read a barcode in your photos/); assert.match(says({ code }), /^Barcode read.*not looked it up/); assert.match(says({ code, web: null }), /not on the free public list yet/); assert.match(says({ code, web: {} }), /^Barcode read. It is on the free public list/)
   assert.match(says({ code, web: {} }, ['peanuts']), /also names peanuts.*check/); assert.match(says({ code: '8901234567891' }), /One digit looks wrong/); assert.equal(barcodeSays({ source: 'sample' }), undefined)
+  assert.match(says({ code, barcode: 'offline' }), /could not reach the free public list/); assert.match(says({ code, barcode: 'off' }), /switched off in Settings/)
 })

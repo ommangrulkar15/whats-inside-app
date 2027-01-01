@@ -1,4 +1,5 @@
 // Everything a pack prints about itself apart from its food: when it was packed, how long it lasts, what it costs, who made it.
+import { BARCODE, type Barcode } from './barcode.ts'
 import { addDays } from './engine.ts'
 /** A printed day. `month`: only a month was printed, so nobody should be shown a day we made up. */
 export type Day = { iso: string; month?: true }
@@ -71,12 +72,12 @@ export const WHERE: Record<string, [string, string]> = {
   Chips: ['The back', 'at the sealed top and bottom edges'], Biscuits: ['Along the seam on the back', 'at both sealed ends'], Noodles: ['The back', 'at the crimped ends'], Chocolate: ['A plain box on the back or side', 'under the end flap'],
   Bread: ['The neck of the bag', 'at the closing clip or tag'], Milk: ['Near the sealed edge', 'at the top or the neck'], Spreads: ['The edge of the lid', 'under the jar'], Other: ['A plain box on the back', 'at the sealed edges, lid or bottom'],
 }
-/** What became of the barcode, in plain words. No code can mean "none there" or "not readable", so it only says that we could not read one. The only place that decides it: a more exact field can join here.
+/** What became of the barcode, in plain words. No code can mean "none there" or "not readable", so it only says that we could not read one. The only place that decides it.
  *  `more`: allergy words the free list has and our reading does not. */
-export function barcodeSays(p: { code?: string; web?: unknown; source: string }, more: string[] = []): { title: string; note: string; look?: true; list?: true } | undefined {
+export function barcodeSays(p: { code?: string; web?: unknown; source: string; barcode?: Barcode }, more: string[] = []): { title: string; note: string; look?: true; list?: true } | undefined {
   if (!p.code) return p.source === 'sample' ? undefined : p.source === 'photo' ? { title: 'We could not read a barcode in your photos', note: 'You can type its number' } : { title: 'No barcode yet', note: 'You can type its number' }
   const title = p.source === 'photo' ? 'Barcode read' : 'Barcode saved'
   if (p.web) return more.length ? { title: `The public list also names ${more.join(', ')}`, note: `${title}. We did not read this on your pack. Please check it`, look: true, list: true } : { title, note: 'It is on the free public list. See what it says', list: true }
   if (!goodCode(p.code)) return { title: 'Check the barcode number', note: 'One digit looks wrong', look: true }
-  return { title, note: p.web === null ? 'It is not on the free public list yet' : 'We have not looked it up' }
+  return { title, note: p.web === null ? 'It is not on the free public list yet' : p.barcode === 'offline' || p.barcode === 'off' ? BARCODE[p.barcode] : 'We have not looked it up' }
 }
