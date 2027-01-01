@@ -2,18 +2,32 @@
 import { listOf } from './claims.ts'
 import { HEAD, check } from './engine.ts'
 import { KINDS, kindOf, type Pack } from './data.ts'
+import { blocks } from './label.ts'
 import type { Claim } from './promises.ts'
 
 /** Our Cloudflare helper. vite.config.ts allows the page to talk to this address. */
 export const HELPER = 'https://whats-inside-ai.whats-inside-ai.workers.dev'
 /** A pack, and what the picture check needs to know. `frontPic`: `img` is a photo of the front, because it can also be the back. `foods`: what the AI saw. */
-export type PicPack = Pack & { frontPic?: true; foods?: string[] }
-export type Seen = { foods: string[]; kind: string }
+export type PicPack = Pack & { frontPic?: true; foods?: string[]; /** lines the AI put side by side, each one checked against what we read */ lines?: Claim[] }
+export type Both = { front: string; back: string }
+export type Seen = { foods: string[]; kind: string; lines: Both[] }
 /** The only photo that may be sent, or undefined: then there is no button. `ai` false is the switch in Settings. */
 export const toSend = (p: PicPack, ai?: boolean) => ai !== false && p.text.search(HEAD) >= 0 && (p.frontPic || p.img?.startsWith('img/f-')) ? p.img : undefined
 /** The pack with the answer on it. The kind only fills a gap: a kind someone chose, or one the name gives, stays. */
-export const withSeen = (p: PicPack, { foods, kind }: Seen): PicPack => ({ ...p, foods, ...(!p.food && kindOf(p) === 'Other' && kind !== 'Other' && { food: kind }) })
-const WAIT = 12_000, SIDE = 768
+export const withSeen = (p: PicPack, { foods, kind, lines = [] }: Omit<Seen, 'lines'> & { lines?: Both[] }): PicPack => ({ ...p, foods, lines: together(lines, p.front ?? '', p.text), ...(!p.food && kindOf(p) === 'Other' && kind !== 'Other' && { food: kind }) })
+const WAIT = 22_000, SIDE = 768
+
+/** What goes along with the photo: the words of the back, without the maker, the addresses and the dates. */
+export const backWords = (text: string) => blocks(text).filter((b) => b.kind !== 'maker' && b.kind !== 'dates').map((b) => b.text).join('\n').slice(0, 3000)
+
+const flat = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}%]/gu, ''), stems = (t: string) => new Set((t.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((w) => w.replace(/(?:ings?|ed|e?s)$/, '')))
+/** The AI only points at two lines. A pair counts when both are really printed, share a word, and the front is not a "no": our own rules answer those.
+ *  shortcut: measured on 10 packs only, where it kept 10 pairs and no wrong one. Measure again on about 50. */
+export function together(lines: Both[], front: string, back: string): Claim[] {
+  const F = flat(front), B = flat(back)
+  return lines.filter((x) => flat(x.front).length > 3 && flat(x.back).length > 3 && F.includes(flat(x.front)) && B.includes(flat(x.back)) && !/^\W*(?:no|zero|0|without)\b|\bfree\b/i.test(x.front) && [...stems(x.back)].some((w) => stems(x.front).has(w)))
+    .map((x) => ({ about: 'lines', front: x.front, back: x.back, note: 'AI put these two lines side by side', look: /flavou?r|\d ?%/i.test(x.back) }))
+}
 
 /** The answer comes from outside, so only short plain names get through. */
 const tidy = (foods: unknown): string[] => [...new Set((Array.isArray(foods) ? foods : []).filter((f) => typeof f === 'string').map((f: string) => f.toLowerCase().trim()))].filter((f) => f.length <= 24 && /^[a-z]+(?: [a-z]+)*$/.test(f)).slice(0, 6)
@@ -28,22 +42,25 @@ async function small(photo: string): Promise<Blob> {
 }
 
 /** Sends one small JPEG. Every failure is one of three words: 'used up', 'busy' or 'offline'. */
-export async function send(helper: string, jpeg: Blob, signal?: AbortSignal): Promise<Seen> {
+export async function send(helper: string, jpeg: Blob, back: string, signal?: AbortSignal): Promise<Seen> {
   const stop = new AbortController(), end = () => stop.abort(); let why = 'offline'
   const timer = setTimeout(() => { why = 'busy'; end() }, WAIT)
   signal?.addEventListener('abort', end); if (signal?.aborted) end()
   try {
-    const r = await fetch(`${helper}/look`, { method: 'POST', body: jpeg, headers: { 'content-type': 'image/jpeg' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: stop.signal })
-    const a = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null }) as { foods?: unknown; kind?: unknown; error?: unknown } | null
-    if (r.ok && Array.isArray(a?.foods)) return { foods: tidy(a.foods), kind: KINDS.find((k) => k === a.kind) ?? 'Other' }
+    const ask = (path: string, more: RequestInit) => fetch(helper + path, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: stop.signal, ...more }), both = new FormData(); both.set('photo', jpeg); both.set('back', back)
+    let r = await ask('/check', { body: both })
+    // the helper on the internet may still be the older one, which only looks at the photo
+    if (r.status === 404) r = await ask('/look', { body: jpeg, headers: { 'content-type': 'image/jpeg' } })
+    const a = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null }) as { foods?: unknown; kind?: unknown; pairs?: unknown; error?: unknown } | null
+    if (r.ok && Array.isArray(a?.foods)) return { foods: tidy(a.foods), kind: KINDS.find((k) => k === a.kind) ?? 'Other', lines: (Array.isArray(a.pairs) ? a.pairs : []).filter((x): x is Both => typeof x?.front === 'string' && typeof x?.back === 'string' && x.front.length <= 80 && x.back.length <= 160).slice(0, 4).map(({ front, back }) => ({ front, back })) }
     why = a?.error === 'used up' ? 'used up' : 'busy'
   } catch { /* why already says it */
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', end) }
   throw new Error(why)
 }
-/** Which foods does the picture on the front show? Call this only after the person said yes. */
-export async function askPicture(front: string, signal?: AbortSignal): Promise<Seen> {
-  return send(HELPER, await small(front).catch(() => { throw new Error('busy') }), signal)
+/** Which foods does the picture show, and which lines belong together? Call this only after the person said yes to both. */
+export async function askPicture(front: string, back: string, signal?: AbortSignal): Promise<Seen> {
+  return send(HELPER, await small(front).catch(() => { throw new Error('busy') }), backWords(back), signal)
 }
 
 // ---------- the picture and the list ----------

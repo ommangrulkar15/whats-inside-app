@@ -4,7 +4,7 @@ import { Camera, Candy, Pencil, ChartColumn } from 'lucide-react'
 import { DAY, canDay, pairs, reason, samePack, serving, spoons, stars, sugarNames, type Pair, type Star } from './claims.ts'
 import { salt, tidy } from './engine.ts'
 import { claims, type Claim } from './promises.ts'
-import { askPicture, pictured, toSend, withSeen, type PicPack } from './picture.ts'
+import { backWords, askPicture, pictured, toSend, withSeen, type PicPack } from './picture.ts'
 import { AiAsk } from './ai.tsx'
 import { Quick, type Picture } from './quick.tsx'
 import type { Pack } from './data.ts'
@@ -58,7 +58,7 @@ export function FrontBack({ p }: { p: PicPack }) {
       const r = await readPhotos([f], setBusy, (stop.current = new AbortController()).signal), text = tidy(r.text)
       if (text.replace(/[^a-z]/gi, '').length < 3) return say('We could not read this photo. Use more light, or type the words')
       if (side.current === 'other') return d({ t: 'pack', pack: await (async (more) => ({ ...now.current, text: `${now.current.text}\n${text}`, checked: false, ...more }))(r.zoom.note ? { zoom: { ...p.zoom, note: r.zoom.note }, back: await thumb(r.page) } : {}) })
-      const q: Partial<PicPack> = { front: text, zoom: { note: p.zoom?.note, star: r.zoom.star }, ...(p.back ? {} : { img: await thumb(r.page, 768), back: p.img, frontPic: true as const, foods: undefined }) }
+      const q: Partial<PicPack> = { front: text, zoom: { note: p.zoom?.note, star: r.zoom.star }, ...(p.back ? {} : { img: await thumb(r.page, 768), back: p.img, frontPic: true as const, foods: undefined, lines: undefined }) }
       if (samePack(text, `${p.text} ${p.name}`)) keep(q); else setAsk(q)
     } catch (e) { if ((e as Error).name !== 'AbortError') say('Reading did not start. You can type the words instead') } finally { setBusy(null) }
   }
@@ -66,7 +66,7 @@ export function FrontBack({ p }: { p: PicPack }) {
   if (busy !== null) return <section className="sides"><h2 role="status">Reading, on this phone</h2><progress max={1} value={busy} aria-label="Reading" /><div className="two-sides" aria-hidden><div><small>The front says</small><i className="sk" /></div><div><small>The back says</small>{why ? <q>{why}</q> : <i className="sk" />}</div></div><Btn kind="quiet" onClick={() => stop.current?.abort()}>Cancel</Btn></section>
   // a front and a back photographed in one go may still be two packs
   const odd = !ask && !!p.front && p.source === 'photo' && !p.says && !p.same && !samePack(p.front, `${p.text} ${p.name}`)
-  if (odd) return <section className="sides"><h2>Are these the same pack?</h2><p>We did not find a word that is on both sides.</p><div className="two"><Btn onClick={() => d({ t: 'pack', pack: { ...p, same: true } })}>Yes</Btn><Btn kind="edge" onClick={() => { const q: PicPack = { ...p, front: undefined, zoom: undefined, img: p.back ?? p.img, back: undefined, frontPic: undefined, foods: undefined }; d({ t: 'pack', pack: q }); say('We left the front out') }}>No</Btn></div></section>
+  if (odd) return <section className="sides"><h2>Are these the same pack?</h2><p>We did not find a word that is on both sides.</p><div className="two"><Btn onClick={() => d({ t: 'pack', pack: { ...p, same: true } })}>Yes</Btn><Btn kind="edge" onClick={() => { const q: PicPack = { ...p, front: undefined, zoom: undefined, img: p.back ?? p.img, back: undefined, frontPic: undefined, foods: undefined, lines: undefined }; d({ t: 'pack', pack: q }); say('We left the front out') }}>No</Btn></div></section>
   if (ask) return <section className="sides"><h2>Are these the same pack?</h2><p>We did not find a word that is on both sides.</p><div className="two"><Btn onClick={() => keep(ask)}>Yes</Btn><Btn kind="edge" onClick={() => setAsk(null)}>No</Btn></div></section>
   // a star keeps its own place, with the lens that follows it. Everything else goes into the 10-second answer
   const starry = new Set(both.filter((x) => x.kind === 'star' || x.kind === 'lost').map((x) => x.front)), quiet = (x: Pair) => x.kind === 'flavour' && !!x.avoid && s.people.some((h) => h.avoids.includes(x.avoid!))
@@ -74,12 +74,12 @@ export function FrontBack({ p }: { p: PicPack }) {
   // the AI looks at the front only after a tap, and the first time only after a yes
   const shot = toSend(p, s.ai), seePicture = async () => {
     const { signal } = (eye.current = new AbortController()); setLook('busy')
-    try { const seen = await askPicture(shot!, signal); if (!signal.aborted) d({ t: 'pack', pack: withSeen(now.current, seen) }); setLook('ask') } catch (e) { const why = (e as Error).message; setLook(why === 'offline' || why === 'used up' ? why : 'failed') }
+    try { const seen = await askPicture(shot!, p.text, signal); if (!signal.aborted) d({ t: 'pack', pack: withSeen(now.current, seen) }); setLook('ask') } catch (e) { const why = (e as Error).message; setLook(why === 'offline' || why === 'used up' ? why : 'failed') }
   }
-  const onPicture = () => s.ai ? void seePicture() : sheet('Send this photo to an AI?', <AiAsk photo={shot!} yes={() => { d({ t: 'set', patch: { ai: true } }); close(); void seePicture() }} no={() => { close(); say('Nothing was sent') }} />)
+  const onPicture = () => s.ai && s.aiWords ? void seePicture() : sheet('Send this to an AI?', <AiAsk photo={shot!} words={backWords(p.text)} yes={() => { d({ t: 'set', patch: { ai: true, aiWords: true } }); close(); void seePicture() }} no={() => { close(); say('Nothing was sent') }} />)
   // a promise about the body cannot be checked, so what can be checked comes first
   const all = p.front ? claims(p.front, p.text, p.nut, p.unit) : [], rows = [...all.filter((c) => !cannot(c)), ...plain, ...all.filter(cannot)]
-  const quick = <Quick key={p.id} rows={[...(shot && p.foods ? pictured(p.foods, p.text, p.front) : []), ...rows]} picture={!shot ? 'off' : p.foods ? 'done' : look} onPicture={onPicture} />
+  const quick = <Quick key={p.id} rows={[...(shot && p.foods ? pictured(p.foods, p.text, p.front) : []), ...rows, ...(p.lines ?? []).filter((x) => ![...rows, ...both].some((r) => r.back && (x.front.includes(r.front) || r.front.includes(x.front))))]} picture={!shot ? 'off' : p.foods ? 'done' : look} onPicture={onPicture} />
   // the front already shows its own star, so the pack is not told about it twice
   const star = both.some((x) => x.kind === 'star' || x.kind === 'lost') ? null : signed
   if (both.length || rows.length) {

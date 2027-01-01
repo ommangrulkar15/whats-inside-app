@@ -6,7 +6,7 @@ A web app for phones that reads the small print on Indian food packs, and checks
 ![Home and History](docs/screens.png)
 
 Photos are read on the phone. There is no account.
-Only when you tap “Check the picture”, a small copy of the front photo goes to an AI on Cloudflare, which says which foods the picture shows. The first time the app asks, and it can be switched off. Only the photo goes: no names and no allergies saved in the app.
+Only when you tap “Check the front”, a small copy of the front photo and the words read on the back go to an AI on Cloudflare. It says which foods the picture shows, and points at lines on both sides that belong together. A line counts only when it is really printed on both sides, and our own rules decide what is shown. The first time the app asks and shows the words that go, and it can be switched off. No names and no allergies saved in the app ever go.
 If a barcode is on a photo, only its number is looked up on Open Food Facts, as a second check. This can be switched off.
 This is an early version, not yet tested with real shoppers. It shows what a pack prints, can misread, and is not medical advice: always check the pack.
 

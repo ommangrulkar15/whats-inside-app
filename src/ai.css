@@ -4,3 +4,4 @@
 /* both answers stay in reach, and stay the same size, however large the text is */
 .ai-yesno { position: sticky; bottom: 0; z-index: 2; background: var(--sheet); box-shadow: 0 0 0 10px var(--sheet), 0 40px 0 10px var(--sheet); } .ai-yesno .btn { padding-inline: 12px; }
 @media (max-width: 350px) { .ai-photo { height: 120px; } .ai-facts > div { grid-template-columns: 5.4em 1fr; gap: 10px; } }
+.ai-words summary { min-height: 48px; display: flex; align-items: center; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; } .ai-words p { max-height: 200px; overflow: auto; padding: 12px; border-radius: 16px; background: var(--sunk); white-space: pre-line; overflow-wrap: anywhere; }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { HELPER, pictured, send, toSend, withSeen, type PicPack } from './picture.ts'
+import { HELPER, backWords, pictured, send, toSend, together, withSeen, type PicPack } from './picture.ts'
 import { samples } from './sample.ts'
 
 const row = (food: string, list: string) => { const [c] = pictured([food], `Ingredients: ${list}`); return c && [c.back, c.look] }
@@ -71,20 +71,35 @@ test('the page may talk to the helper', () => assert.ok(readFileSync(new URL('..
 
 const reply = (status: number, body: string) => async () => new Response(body, { status })
 test('sending, and every way it can fail', async (t) => {
-  const net = t.mock.method(globalThis, 'fetch', reply(200, '{"foods":["Mango","<b>","mango"],"kind":"Drinks"}')), jpeg = new Blob(['x']), go = (s?: AbortSignal) => send('https://x.test', jpeg, s), says = (m: string) => ({ name: 'Error', message: m })
-  assert.deepEqual(await go(), { foods: ['mango'], kind: 'Drinks' })
+  const net = t.mock.method(globalThis, 'fetch', reply(200, '{"foods":["Mango","<b>","mango"],"kind":"Drinks"}')), jpeg = new Blob(['x']), go = (s?: AbortSignal) => send('https://x.test', jpeg, 'Milk 4%', s), says = (m: string) => ({ name: 'Error', message: m })
+  assert.deepEqual(await go(), { foods: ['mango'], kind: 'Drinks', lines: [] })
   const [url, o] = net.mock.calls[0].arguments as unknown as [string, RequestInit]
-  assert.equal(url, 'https://x.test/look'); assert.equal(o.body, jpeg); assert.equal(o.credentials, 'omit'); assert.deepEqual(o.headers, { 'content-type': 'image/jpeg' })
-  for (const kind of ['', ',"kind":"Safe"', ',"kind":7']) { net.mock.mockImplementation(reply(200, `{"foods":["mango"]${kind}}`)); assert.deepEqual(await go(), { foods: ['mango'], kind: 'Other' }, 'a missing or odd kind keeps the foods') }
+  assert.equal(url, 'https://x.test/check'); assert.deepEqual([...(o.body as FormData).keys()], ['photo', 'back'], 'the photo and the words of the back, and nothing else'); assert.equal((o.body as FormData).get('back'), 'Milk 4%'); assert.equal(o.credentials, 'omit'); assert.equal(o.headers, undefined)
+  // a helper that does not know the new question is asked the old one, with the photo alone
+  net.mock.mockImplementation(async (u) => String(u).endsWith('/check') ? new Response('{"error":"not found"}', { status: 404 }) : new Response('{"foods":["milk"],"kind":"Milk"}')); assert.deepEqual(await go(), { foods: ['milk'], kind: 'Milk', lines: [] })
+  const [u2, o2] = net.mock.calls.at(-1)!.arguments as unknown as [string, RequestInit]; assert.equal(u2, 'https://x.test/look'); assert.equal(o2.body, jpeg); assert.deepEqual(o2.headers, { 'content-type': 'image/jpeg' })
+  for (const kind of ['', ',"kind":"Safe"', ',"kind":7']) { net.mock.mockImplementation(reply(200, `{"foods":["mango"]${kind}}`)); assert.deepEqual(await go(), { foods: ['mango'], kind: 'Other', lines: [] }, 'a missing or odd kind keeps the foods') }
   for (const [status, body, m] of [[503, '{"error":"used up"}', 'used up'], [503, '{"error":"busy"}', 'busy'], [429, '{"error":"busy"}', 'busy'], [413, '{"error":"too big"}', 'busy'], [502, '<html>', 'busy'], [200, '{"foods":"x"}', 'busy']] as const) { net.mock.mockImplementation(reply(status, body)); await assert.rejects(go(), says(m), body) }
   net.mock.mockImplementation(async () => { throw new TypeError('Failed to fetch') }); await assert.rejects(go(), says('offline'))
   // the real fetch stops when it is told to
   net.mock.mockImplementation((_, o) => new Promise((_, no) => { const s = o!.signal!, end = () => no(s.reason); if (s.aborted) end(); else s.addEventListener('abort', end) }))
   const c = new AbortController(), p = go(c.signal); c.abort(); await assert.rejects(p, says('offline')); await assert.rejects(go(AbortSignal.abort()), says('offline'))
-  t.mock.timers.enable({ apis: ['setTimeout'] }); const slow = go(); t.mock.timers.tick(12_000); await assert.rejects(slow, says('busy'))
+  t.mock.timers.enable({ apis: ['setTimeout'] }); const slow = go(); t.mock.timers.tick(22_000); await assert.rejects(slow, says('busy'))
 })
 test('a picture of the product itself, or of a serving suggestion, is no reason to look', () => {
   assert.deepEqual(pictured(['chikki'], 'Ingredients: Peanut, Jaggery.'), [])
   const s = pictured(['tomato'], 'Ingredients: Wheat flour, Palm oil.', 'Suggested garnishing')[0]; assert.equal(s.look, false); assert.match(s.note, /serving suggestion/)
   assert.equal(pictured(['tomato'], 'Ingredients: Wheat flour, Palm oil.')[0].look, true)
+})
+test('lines the AI puts together count only when both are really printed, and our own rules agree', () => {
+  const front = 'CRUNCHY BITES\n100% ATTA#\nNO PRESERVATIVES\nRICH IN VITAMIN C\nCHOCOLATE FLAVOURED', back = 'Ingredients: Wheat flour (Atta) (65.5%), Sugar, Stabiliser (INS 407), Flavours (Nature Identical Flavouring Substances), Juice 60%'
+  const go = (f: string, b: string) => together([{ front: f, back: b }], front, back)
+  assert.deepEqual(go('100% ATTA#', 'Wheat flour (Atta) (65.5%)'), [{ about: 'lines', front: '100% ATTA#', back: 'Wheat flour (Atta) (65.5%)', note: 'AI put these two lines side by side', look: true }])
+  assert.equal(go('CHOCOLATE FLAVOURED', 'Flavours (Nature Identical Flavouring Substances)').length, 1)
+  assert.deepEqual(go('MADE WITH REAL ATTA', 'Wheat flour (Atta) (65.5%)'), [], 'not on the front we read'); assert.deepEqual(go('100% ATTA#', 'Wheat flour (Atta) (80%)'), [], 'not on the back')
+  assert.deepEqual(go('NO PRESERVATIVES', 'Stabiliser (INS 407)'), [], 'our rules answer a "no"'); assert.deepEqual(go('RICH IN VITAMIN C', 'Juice 60%'), [], 'no word in common')
+})
+test('the maker, the dates and the address are not sent', () => {
+  const t = backWords('Ingredients: Sugar, Milk solids.\nContains milk.\nEnergy (kcal) 400\nMFD: 01/12/26\nMarketed by: Green Foods Pvt Ltd,\n12 Hill Road, Pune\ncare@green.test')
+  assert.match(t, /Milk solids/); assert.match(t, /Energy/); assert.doesNotMatch(t, /Pune|Green|01\/12|@/); assert.ok(backWords('Sugar, '.repeat(2000)).length <= 3000)
 })
