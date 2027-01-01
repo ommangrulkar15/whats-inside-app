@@ -1,8 +1,9 @@
+import { trusted } from './label.ts'
 import { priceRow, details, isDetail } from './details.ts'
 // Reads label text. Rule for every function here: report only what is printed, and when unsure say so.
 
 export type FindKind = 'contains' | 'may' | 'unsure'
-export type Find = { avoid: string; kind: FindKind; word: string; /** the word is clear, but the start of its warning is not */ cut?: true }
+export type Find = { avoid: string; kind: FindKind; word: string; /** the word is clear, but the start of its warning is not */ cut?: true; /** it stands outside the ingredients and the warnings, perhaps in an address or a slogan */ away?: true }
 export type Nutrition = Partial<Record<'kcal' | 'sugar' | 'added' | 'fat' | 'satfat' | 'carbs' | 'protein' | 'fibre' | 'sodium', number>>
 
 /** Every way we know a thing can be printed. Add words here; never guess in the UI. */
@@ -147,6 +148,13 @@ const GRAIN = ['barley', 'rye', 'malt', 'oats']
 const forms = (w: string) => { const o = w.replace(/ies$/, 'y').replace(/(?<=[^s])s$/, ''); return [...new Set([w, o, o + 's', ...(o.endsWith('y') ? [o.slice(0, -1) + 'ies'] : [])])] }
 /** What a pack prints about one thing to avoid: one of our groups, or anything a person typed. */
 export const check: (text: string, avoid: string) => Find | null = remember((text, avoid) => {
+  const all = anywhere(text, avoid); if (!all || all.kind === 'unsure') return all
+  // the list and the warnings decide. A word from any other part of the label is never dropped, and never stated: the app asks
+  const own = listed(text); if (own === undefined) return all
+  const f = anywhere(own, avoid); return f && f.kind !== 'unsure' ? f : { ...all, kind: 'unsure', away: true }
+})
+const listed = remember(trusted)
+const anywhere: (text: string, avoid: string) => Find | null = remember((text, avoid) => {
   if (avoid === 'Gluten') return look(text, avoid, avoid, [...AVOID.Gluten, ...AVOID.Wheat])
   if (AVOID[avoid]) return look(text, avoid, avoid, AVOID[avoid])
   const q = avoid.toLowerCase().trim(); if (!q) return null

@@ -76,7 +76,7 @@ const list = (a: string[]) => (a.length < 2 ? a[0] ?? '' : a.slice(0, -1).join('
 const low = (s: string) => s.toLowerCase()
 
 /** Why we are not sure: the word itself is unclear, or the start of its warning is hidden in a fold. */
-const doubt = (f: Find) => f.cut ? `Look again: “${f.word}” stands in a warning that is cut off` : `Look again: “${f.word}” may mean ${low(f.avoid)}`
+const doubt = (f: Find) => f.away ? `Look again: “${f.word}” is printed, but not in the ingredients we read` : f.cut ? `Look again: “${f.word}” stands in a warning that is cut off` : `Look again: “${f.word}” may mean ${low(f.avoid)}`
 const EATING = { all: '', vegegg: 'eats veg and egg', veg: 'eats veg only', vegan: 'eats vegan' }
 
 /** The printed mark. Always put its words beside it. */
@@ -146,7 +146,7 @@ function verdict(p: Pack, people: Person[]): Verdict {
   const dated = () => e ? { above: p.openedOn && e !== p.useBy ? 'Opened, use by' : 'Use by', word: e === p.useBy ? (p.useByMonth ? printedDay(e, true) : day(e)) : day(e), below: p.dateBy === 'you' || typed ? 'typed by you' : p.dateHow === 'order' ? 'is this right?' : p.dateHow === 'sum' ? 'worked out' : where, printed: real && p.dateBy !== 'you' && !p.dateHow && e === p.useBy } : { above: 'Use by', word: '?', below: 'not read yet', printed: false }
   if (bad[0]) return { rows, tone: 'bad', title: `Not for ${list([...new Set([...bad.map((x) => x.who), ...no])])}${late ? ', and it is past its date' : ''}`, lens: { ...stated(p.text, bad[0].f), below: where, printed: real } }
   if (may[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Warning for ${who(may)}${late ? ', and it is past its date' : ''}${also(may)}`, lens: { above: 'May contain', word: may[0].f.word, below: where, printed: real } }
-  if (un[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Look at one word for ${who(un)}${also(un)}`, lens: un[0].f.cut ? { above: 'Cut-off warning', word: un[0].f.word, below: 'check the pack', printed: false } : { above: 'Is this word', word: un[0].f.word, below: 'what it says?', printed: false } }
+  if (un[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Look at one word for ${who(un)}${also(un)}`, lens: un[0].f.away ? { above: 'Printed elsewhere', word: un[0].f.word, below: 'check the pack', printed: false } : un[0].f.cut ? { above: 'Cut-off warning', word: un[0].f.word, below: 'check the pack', printed: false } : { above: 'Is this word', word: un[0].f.word, below: 'what it says?', printed: false } }
   const seen = word && { above: rows.some((r) => r.diet?.word === word && r.diet.kind === 'check') ? 'May contain' : 'In the ingredients', word, below: where, printed: real }
   if (no.length) return { rows, tone: 'bad', title: `Not for ${list(no)}${late ? ', and it is past its date' : ''}`, lens: seen || dated() }
   if (part && people.some((x) => x.avoids.length)) return { rows, tone: 'warn', title: late ? 'Past its date' : 'We could not read all of it', lens: { above: 'Some print', word: '?', below: 'was not clear', printed: false } }
