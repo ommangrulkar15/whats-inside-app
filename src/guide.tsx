@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Camera } from 'lucide-react'
-import { Btn, buzz, useNav } from './ui.tsx'
+import { Btn, Seg, buzz, useNav } from './ui.tsx'
+import { useStore } from './store.tsx'
 
 type Step = { at?: string; title: string; text: string }
 /** Each step points at the real button. What is not on this screen is left out. */
@@ -17,7 +18,7 @@ const STEPS: Step[] = [
 ]
 type Box = { x: number; y: number; w: number; h: number; H: number }
 export function Guide({ close }: { close: () => void }) {
-  const { go } = useNav(), root = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null), still = useReducedMotion(), [list, setList] = useState<Step[]>([]), [n, setN] = useState(-1), [box, setBox] = useState<Box | null>(null), step = list[n], end = n >= 0 && n === list.length
+  const { s, d } = useStore(), { go } = useNav(), root = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null), still = useReducedMotion(), [list, setList] = useState<Step[]>([]), [n, setN] = useState(-1), [box, setBox] = useState<Box | null>(null), step = list[n], end = n >= 0 && n === list.length
   const find = (s: Step) => root.current!.parentElement!.querySelector<HTMLElement>(s.at!)
   useLayoutEffect(() => {
     if (!step) return setBox(null)
@@ -38,7 +39,7 @@ export function Guide({ close }: { close: () => void }) {
   return <div className="guide" ref={root} data-point={!!box || undefined} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
     {box && <motion.i className="ringed" aria-hidden initial={false} animate={{ x: box.x, y: box.y, width: box.w, height: box.h }} transition={still ? { duration: 0 } : { type: 'spring', stiffness: 320, damping: 32 }} />}
     <motion.div key={n} ref={card} className="gcard" role="dialog" aria-modal aria-labelledby="gt" aria-describedby="gd" tabIndex={-1} style={place} initial={{ opacity: 0, y: still ? 0 : low ? 14 : -14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}>
-      {n < 0 ? <><img src="img/f-back.webp" alt="" /><h2 id="gt">Small print, made big</h2><p id="gd">Photograph a food pack. We read the tiny words, and show what is printed for each person at home.</p><Btn onClick={() => turn(1)}>Show me the buttons</Btn><Btn kind="quiet" onClick={close}>Skip</Btn></>
+      {n < 0 ? <><img src="img/f-back.webp" alt="" /><h2 id="gt">Small print, made big</h2><p id="gd">Photograph a food pack. We read the tiny words, and show what is printed for each person at home.</p><div className="gsize"><small>Which size is easy to read?</small><Seg label="Text size" on={s.size} set={(size) => d({ t: 'set', patch: { size } })} of={[[1, 'Standard'], [1.15, 'Large'], [1.3, 'Largest']]} /></div><Btn onClick={() => turn(1)}>Show me the buttons</Btn><Btn kind="quiet" onClick={close}>Skip</Btn></>
         : end ? <><h2 id="gt">Keep the pack in your hand</h2><p id="gd">The app only tells you what is printed, and it can misread a word. So always check the pack. It is not a doctor.</p><Btn onClick={() => { close(); go('scan') }}><Camera /> Photograph a pack</Btn><Btn kind="quiet" onClick={close}>Look around first</Btn></>
           : step && <><small>{n + 1} of {list.length}</small><h2 id="gt">{step.title}</h2><p id="gd">{step.text}</p><div className="gnav"><Btn kind="quiet" onClick={close}>Skip</Btn><Btn onClick={() => turn(1)}>Next</Btn></div></>}
     </motion.div></div>

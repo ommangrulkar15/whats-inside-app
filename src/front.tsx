@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { Camera, Candy, FlaskConical, Pencil, Utensils } from 'lucide-react'
+import { Camera, Candy, Pencil, ChartColumn } from 'lucide-react'
 import { DAY, canDay, pairs, reason, samePack, serving, spoons, stars, sugarNames, type Pair, type Star } from './claims.ts'
 import { salt, tidy } from './engine.ts'
 import { claims, type Claim } from './promises.ts'
@@ -98,6 +98,8 @@ export function FrontBack({ p }: { p: PicPack }) {
 type Much = 'one' | 'half' | 'all'
 /** The amounts someone might eat, each as a share of 100 g. */
 const sizes = (p: Pack) => { const sv = serving(p.text, p.grams, p.unit), g = p.grams, u = p.unit ?? 'g'; return g ? [...(sv ? [['one', 'One serving', sv.size, `One serving, ${sv.size} ${u}`] as const] : []), ['half', 'Half', g / 2, `Half the pack, ${one(g / 2)} ${u}`] as const, ['all', 'Whole pack', g, `Whole pack, ${g} ${u}`] as const] : [] }
+/** lucide has no spoon of its own. */
+const Teaspoon = () => <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><ellipse cx="12" cy="7" rx="4" ry="5" /><path d="M12 12v10" /></svg>
 /** One spoon for every 5 g, against the 5 spoons of the guide. More than 10 would only be a pattern. */
 function Spoons({ grams }: { grams: number }) {
   const n = Math.round((grams / DAY.spoon) * 2) / 2, all = Math.min(10, Math.max(DAY.sugar / DAY.spoon, Math.ceil(n)))
@@ -112,7 +114,7 @@ function DaySheet({ p }: { p: Pack }) {
     {rows.map(({ l, v, max }) => <div className="saltbar" key={l}><b>{one(v)} g {l.toLowerCase()}</b>{l === 'Added sugar' && v > 0 && <Spoons grams={v} />}<small>{l === 'Added sugar' && v > 0 ? `That is ${spoons(v)}. ` : ''}{Math.round((v / max) * 100)}% of the {max} g</small><i><motion.u animate={{ width: `${Math.min(100, (v / max) * 100)}%` }} initial={{ width: 0 }} transition={{ type: 'spring', stiffness: 120, damping: 22 }} /></i></div>)}
     <p>ICMR-NIN’s guide for an adult: up to {DAY.sugar} g of added sugar and {DAY.salt} g of salt a day.</p>{sv && <p className="note">The pack counts {sv.size} {p.unit ?? 'g'} as one serving. This pack holds {sv.holds % 1 ? 'about ' : ''}{sv.holds}.</p>}
     {share > 0 && <details className="whyten"><summary>Why does the pack say {share}%?</summary><p>The pack counts one serving of {sv!.size} {p.unit ?? 'g'}, against 50 g of added sugar a day. That is how Indian labels are made. ICMR-NIN advises 25 g or less.</p></details>}
-    <p className="fine">Worked out from the numbers on the pack. This guide is for adults, not for children. Everything else you eat counts too.</p><Line icon={<FlaskConical />} title="All the numbers" onClick={() => sheet('Nutrition', <NutritionSheet p={p} />)} /></>
+    <p className="fine">Worked out from the numbers on the pack. This guide is for adults, not for children. Everything else you eat counts too.</p><Line icon={<ChartColumn />} title="All the numbers" onClick={() => sheet('Nutrition', <NutritionSheet p={p} />)} /></>
 }
 export function InYourDay({ p }: { p: Pack }) {
   // sums from a photo we could not fully read would look surer than they are
@@ -121,6 +123,6 @@ export function InYourDay({ p }: { p: Pack }) {
 }
 function Sums({ p }: { p: Pack }) {
   const { sheet } = useNav(), n = p.nut, k = (p.grams ?? 100) / 100, sv = serving(p.text, p.grams, p.unit), u = p.unit ?? 'g', names = sugarNames(p.text), sugar = n.added !== undefined, day = canDay(n), v = sugar ? n.added! * k : salt(n.sodium ?? 0) * k
-  return <>{(day || n.kcal !== undefined) && <Line icon={<Utensils />} title={day ? `${one(v)} g ${sugar ? 'added sugar' : 'salt'}` : `${Math.round(n.kcal! * k)} kcal`} note={`${p.grams ? 'In the whole pack' : `In 100 ${u}`}${day && sugar && v > 0 ? `, ${spoons(v)}` : ''}${!day && sv ? `. One serving is ${sv.size} ${u}` : ''}`} onClick={() => (day ? sheet('In your day', <DaySheet p={p} />) : sheet('Nutrition', <NutritionSheet p={p} />))} />}
+  return <>{(day || n.kcal !== undefined) && <Line icon={<Teaspoon />} title={day ? `${one(v)} g ${sugar ? 'added sugar' : 'salt'}` : `${Math.round(n.kcal! * k)} kcal`} note={`${p.grams ? 'In the whole pack' : `In 100 ${u}`}${day && sugar && v > 0 ? `, ${spoons(v)}` : ''}${!day && sv ? `. One serving is ${sv.size} ${u}` : ''}`} onClick={() => (day ? sheet('In your day', <DaySheet p={p} />) : sheet('Nutrition', <NutritionSheet p={p} />))} />}
     {names.length > 1 && <Line icon={<Candy />} title={`Sugar has ${names.length} names here`} note={names.join(', ')} onClick={() => sheet('Names for sugar', <><p>These words in the ingredients are all kinds of sugar. The one printed first is the largest by weight.</p><ol className="sugars">{names.map((x) => <li key={x}><mark>{x}</mark></li>)}</ol><p className="fine">We look for names we know. A pack may use one we do not know.</p></>)} />}</>
 }

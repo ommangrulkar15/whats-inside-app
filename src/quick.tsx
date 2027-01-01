@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { ChevronDown, ScanSearch } from 'lucide-react'
+import { ChevronDown, Sparkles } from 'lucide-react'
 import type { Claim } from './promises.ts'
 import { ARRIVE, Btn, buzz } from './ui.tsx'
 import './quick.css'
@@ -35,13 +35,13 @@ export function Quick({ rows, picture, onPicture }: { rows: Claim[]; picture: Pi
   const says = { off: '', ask: 'Sends only the photo of the front.', busy: 'The AI is looking at the front photo.', failed: 'The AI is busy. Try again in a minute.', offline: 'No internet just now. Try again later.', 'used up': 'No more AI checks today. Try again tomorrow.', done: news || 'The picture is checked.' }[picture]
   return <section className="qk" ref={box} tabIndex={-1} aria-label="Front and back" data-calm={!look || undefined}>
     {look > 0 && <h2>{look === 1 ? 'One thing to look at' : `${look} things to look at`}</h2>}
-    {!look && rows.length > 0 && <button type="button" className="line" aria-expanded={all} onClick={() => { buzz(); setAll(!all) }}><ScanSearch /><span><b>{fits ? 'The picture fits the back' : 'The front fits the back'}</b><small>{fits && `AI saw ${saw}. It can be wrong. `}This is not an allergy check.</small></span><ChevronDown className="go" /></button>}
+    {!look && rows.length > 0 && <button type="button" className="line" aria-expanded={all} onClick={() => { buzz(); setAll(!all) }}><Sparkles /><span><b>{fits ? 'The picture fits the back' : 'The front fits the back'}</b><small>{fits && `AI saw ${saw}. It can be wrong. `}This is not an allergy check.</small></span><ChevronDown className="go" /></button>}
     {shown.length > 0 && <ul>{shown.map((c, i) => <Row key={c.about + c.front + c.back} c={c} i={i < few ? i : i - few} />)}</ul>}
     {look > 0 && more > 0 && <button type="button" className="qk-all" aria-expanded={all} onClick={() => { buzz(); setAll(!all) }}>{all ? 'Show less' : `Show ${more} more`}<ChevronDown /></button>}
     {picture !== 'off' && <div className={picture === 'done' && !news ? 'sr' : 'qk-pic'}>
       {picture === 'busy' && <i className="qk-wait" aria-hidden><i /></i>}
       {/* one button for three states, so it keeps the focus while the words change */}
-      {picture !== 'done' && picture !== 'used up' && <Btn kind="edge" aria-disabled={picture === 'busy'} onClick={() => { if (picture === 'busy') return; buzz(); tapped.current = true; onPicture() }}><ScanSearch /> {BUTTON[picture]}</Btn>}
+      {picture !== 'done' && picture !== 'used up' && <Btn kind="edge" aria-disabled={picture === 'busy'} onClick={() => { if (picture === 'busy') return; buzz(); tapped.current = true; onPicture() }}><Sparkles /> {BUTTON[picture]}</Btn>}
       <p role="status">{says}</p>
     </div>}
     {look > 0 && <p className="qk-end">{pics.length > 0 && 'AI can be wrong. '}This is not an allergy check.</p>}

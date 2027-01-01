@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { Pencil, Share2, Volume2, PackageOpen, Trash2, ChevronRight, UtensilsCrossed } from 'lucide-react'
+import { Pencil, Share2, Volume2, Trash2, ChevronRight, CircleCheck, Eraser } from 'lucide-react'
 import { addsUp, ALLERGENS, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, unclear, type Nutrition } from './engine.ts'
 import { KINDS, PRACTICE, kindName, kindOf, nameless, type Pack, type Practice } from './data.ts'
 import { day, endDay, useStore, printedDay } from './store.tsx'
@@ -131,7 +131,7 @@ export function MoreSheet({ p, leave }: { p: Pack; leave?: () => void }) {
   return <><Line icon={<Pencil />} title="Correct what we read" note="Name, words, size or date" onClick={() => sheet('Correct it', <Correct p={p} />)} />
     {'speechSynthesis' in window && <Line icon={<Volume2 />} title="Read it aloud" note="The warning and the date" onClick={aloud} />}
     <Line icon={<Share2 />} title="Share" note="Names of people are left out" onClick={share} />
-    <Line icon={<UtensilsCrossed />} title="Finished it" note="It leaves your kitchen" onClick={() => gone(`${p.name} finished`, 'finished')} />
-    <Line icon={<PackageOpen />} title="Threw it away" note="Past its date, or gone bad" onClick={() => gone(`${p.name} thrown away`, 'threw')} />
-    <Line icon={<Trash2 />} title="Delete this scan" note="You can undo it" onClick={() => gone(`${p.name} deleted`, 'deleted')} /></>
+    <Line icon={<CircleCheck />} title="Finished it" note="It leaves your kitchen" onClick={() => gone(`${p.name} finished`, 'finished')} />
+    <Line icon={<Trash2 />} title="Threw it away" note="Past its date, or gone bad" onClick={() => gone(`${p.name} thrown away`, 'threw')} />
+    <Line icon={<Eraser />} title="Delete this scan" note="You can undo it" onClick={() => gone(`${p.name} deleted`, 'deleted')} /></>
 }

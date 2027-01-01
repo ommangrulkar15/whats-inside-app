@@ -235,7 +235,7 @@ test('front and back given the wrong way round are both read, also when the phon
   await x.p.getByRole('button', { name: 'Read these 2 photos' }).click(); await x.p.getByText(/^Reading line/).waitFor({ timeout: 30000 })
   await x.p.getByRole('button', { name: 'Cancel' }).click(); await x.p.waitForTimeout(600); await x.p.getByRole('button', { name: 'Read these 2 photos' }).click({ timeout: 2000 }); await x.p.getByText(/^Reading line/).waitFor({ timeout: 30000 }); await x.p.evaluate(() => { const now = Date.now; Date.now = () => now() + 600000 })
   await x.p.getByRole('button', { name: 'Show me the answer' }).waitFor({ timeout: 60000 }); assert.match(await x.p.getByLabel('Name of this pack').inputValue(), /twirlo/i); await x.p.locator('.codeline').getByText('We could not read a barcode in these photos').waitFor()
-  await x.p.getByRole('button', { name: 'Show me the answer' }).click(); await x.p.locator('.aboutp').waitFor(); const p = (await saved(x)).packs[0]; assert.match(p.text, /wheat/i); assert.deepEqual([p.barcode, p.partly, p.frontPic], ['none', false, true]); assert.match(p.front, /twirlo/i); await x.close()
+  await x.p.getByRole('button', { name: 'Show me the answer' }).click(); await x.p.locator('main[data-view=result]').waitFor(); await x.p.waitForTimeout(400); const p = (await saved(x)).packs[0]; assert.match(p.text, /wheat/i); assert.deepEqual([p.barcode, p.partly, p.frontPic], ['none', false, true]); assert.match(p.front, /twirlo/i); await x.close()
 })
 const HELPER = 'https://whats-inside-ai.whats-inside-ai.workers.dev/look'
 /** A pretend helper. Every photo that leaves is written down. */
