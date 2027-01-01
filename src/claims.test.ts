@@ -46,10 +46,10 @@ test('the sample kitchen opens, and its fronts line up with its backs', () => {
   assert.deepEqual([kinds('s-moo'), kinds('s-brown'), kinds('s-biscuits')], [['star', 'flavour'], ['flour'], ['amount']])
 })
 test('a small sign after a word is noticed, with its note or without', () => {
-  assert.deepEqual(stars('Maggi\nMasala*\nCook for 2 minutes'), [{ claim: 'Masala', sign: '*', note: null, sure: true }])
+  assert.deepEqual(stars('Twirlo\nMasala*\nCook for 2 minutes'), [{ claim: 'Masala', sign: '*', note: null, sure: true }])
   // a star in the table of numbers says nothing about the food, and ®, ™ and © are not stars
   for (const t of ['Milk Solids (23%*), Sugar. *Approximate Values.', 'Amount per 100 g*\n* Average values', 'Information^', 'EveryDay®\nDairy Creamer', 'Real™ Juice©']) assert.deepEqual(stars(t), [], t)
-  assert.deepEqual(stars('#LetsmakeMAGGI Net 70 g. *Moomeadow is only a brand name.'), [])
+  assert.deepEqual(stars('#LetsmakeTWIRLO Net 70 g. *Moomeadow is only a brand name.'), [])
   assert.equal(stars('Quality spices^ and Masala®')[0].sign, '^')
 })
 test('a food named only as a flavour is not called contained', () => {
