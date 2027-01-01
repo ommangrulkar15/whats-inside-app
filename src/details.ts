@@ -3,7 +3,7 @@ import { BARCODE, type Barcode } from './barcode.ts'
 import { addDays, todayIso } from './engine.ts'
 /** A printed day. `month`: only a month was printed, so nobody should be shown a day we made up. */
 export type Day = { iso: string; month?: true }
-export type Details = { packed?: Day; useBy?: Day; /** how we know the last day: printed beside its label, worked out from "best before 6 months", or only the later of two dates */ how?: 'label' | 'sum' | 'order'; mrp?: number; unitPrice?: string; batch?: string; licence?: string; code?: string; care?: string }
+export type Details = { packed?: Day; useBy?: Day; /** how we know the last day: printed beside its label, worked out from "best before 6 months", or only the later of two dates */ how?: 'label' | 'sum' | 'order'; mrp?: number; unitPrice?: string; batch?: string; licence?: string; code?: string; care?: string; /** the pack says where its date is: "see lid" */ where?: string }
 
 const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const PACKED = 'pkd|pkgd?|packed(?: on)?|packaging|date of (?:packaging|packing|mfg|manufacture)|mfd|mfg|manufactured(?: on)?|dom|pkd on'
@@ -24,8 +24,9 @@ function dates(t: string): Hit[] {
   for (const x of t.matchAll(/(?<![\d/])(20\d{2})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/g)) one(x, x[1], +x[2], x[3])
   for (const x of t.matchAll(new RegExp(`(?<![a-z\\d])(${m})[a-z]*[ ./,'’-]{1,3}(20\\d{2}|\\d{2})(?![\\d/])`, 'g'))) { const mm = MON.indexOf(x[1]) + 1; add(x, real(+x[2], mm, 1), real(+x[2], mm, lastOf(+x[2], mm)), true) }
   for (const x of t.matchAll(/(?<![\d/.])(0?[1-9]|1[0-2]) ?[/.-] ?(20\d{2})(?![\d/])/g)) add(x, real(+x[2], +x[1], 1), real(+x[2], +x[1], lastOf(+x[2], +x[1])), true)
-  // dot printers leave the signs out: "11 12 2026". Three loose numbers are only a date under a label for one
-  for (const x of t.matchAll(/(?<![\d/.,-])(\d{2}) (\d{2}) (20\d{2})(?!\d| ?%)/g)) if (LABEL.test(t.slice(Math.max(0, x.index! - 90), x.index!))) one(x, x[3], +x[2], x[1])
+  // dot printers leave the signs out: "11 12 2026". Three loose numbers are only a date under a label for one, or beside a second one
+  const twice = [...t.matchAll(/(?<![\d/.,-])\d{2} \d{2} 20\d{2}[^a-z\d\n]{1,6}\d{2} \d{2} 20\d{2}(?!\d)/g)].map((m) => [m.index!, m.index! + m[0].length])
+  for (const x of t.matchAll(/(?<![\d/.,-])(\d{2}) (\d{2}) (20\d{2})(?!\d| ?%)/g)) if (LABEL.test(t.slice(Math.max(0, x.index! - 90), x.index!)) || twice.some(([a, b]) => x.index! >= a && x.index! < b)) one(x, x[3], +x[2], x[1])
   return out.sort((a, b) => a.at - b.at)
 }
 const LABEL = new RegExp(`(?<![a-z])(?:${PACKED}|${LAST})(?![a-z])`)
@@ -79,8 +80,11 @@ export function details(text: string, today = todayIso()): Details {
   const lic = t.replace(/(?<=\d) (?=\d)/g, '').match(/(?<!\d)([12]\d{13})(?!\d)/); if (lic) out.licence = lic[1]
   const code = [...flat.matchAll(/(?<!\d)(\d[ ]?\d{6} ?\d{6})(?!\d)/g)].map((m) => m[1].replace(/ /g, '')).find(goodCode); if (code) out.code = code
   const care = text.match(/\b1[89]00[ -]?\d{3}[ -]?\d{3,4}\b/)?.[0] ?? text.match(/[\w.-]+@[\w-]+\.[\w.]{2,}/)?.[0]; if (care) out.care = care
+  const there = flat.match(SEE); if (there && !out.useBy) out.where = text.replace(/\s+/g, ' ').match(new RegExp(there[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'))?.[0] ?? there[1]
   return out
 }
+/** "Use by: see lid", "expiry date: see under the seal". "See below" is no help, so it does not count. */
+const SEE = new RegExp(`(?<![a-z])(?:${LAST}|${PACKED}|batch no)\\b[^\\d\\n]{0,45}?\\b((?:please )?(?:see|refer|printed|stamped|mentioned)(?: (?:on|at|to|under|in|the|of|side|top|bottom|back|front|inner|outer))* (?:lid|cap|seal|flap|bottom|neck|crimp|base|top|side|back|front|carton|pack|pouch|bottle|jar|cup|tub|tin)s?(?: of (?:the )?(?:pack|pouch|bottle|jar|cup|carton|tin|tub))?)\\b`)
 
 /** Lines a clean-up must keep although they hold hardly any words: dates, prices, batch and licence numbers. */
 export const isDetail = (l: string) => { const t = mend(l); return dates(t).length > 0 || /(?:₹|\brs\.?|\bm\.? ?r\.? ?p|\busp)\D{0,12}\d/.test(t) || /\b(?:pkd|mfd|mfg|exp|b\.? ?n|batch|lot|lic)\b/.test(t) || /^\W*\d{6,14}[a-z]?\b/.test(t) }

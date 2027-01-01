@@ -74,10 +74,15 @@ export function reason(back: string): string | null {
 
 export type Pair = { kind: 'star' | 'brand' | 'flour' | 'flavour' | 'amount' | 'lost'; front: string; back: string; note: string; sign?: string; /** the Avoid list this food is on */ avoid?: string }
 /** The small note that begins with this sign. A sign after a word is only another claim. */
-function leads(sign: string, text: string): string | null {
+function leads(sign: string, text: string, whole = false): string | null {
   const m = flat(text).match(new RegExp(`(?<![\\p{L}\\p{N}%)])[${sign === '^' ? '\\^' : sign}] ?(?=[A-Za-z])[^${SIGN.source.slice(1, -1).replace('^', '\\^')}]+?(?:\\.(?= |$)|$)`, 'u'))
-  return m ? short(m[0].slice(1).trim()) : null
+  if (!m) return null
+  // the sentence that answers the claim can be the second one: "… aids bowel function. Foods high in fibre help you feel fuller …"
+  const more = whole ? flat(text).slice(flat(text).indexOf(m[0]) + m[0].length).match(new RegExp(`^ (?!(?:${OTHER})\\b)[A-Z][^${SIGN.source.slice(1, -1).replace('^', '\\^')}.]{8,170}\\.`, 'i'))?.[0] ?? '' : ''
+  return short((m[0].slice(1) + more).trim(), more ? 260 : undefined)
 }
+/** Words that start another part of the label, so the note is over. */
+const OTHER = 'ingredients?|nutrition|allergen|contains|may|store|keep|mfd|mfg|pkd|mrp|net|batch|lic|fssai|customer|for|marketed|manufactured|packed|best|use|directions?|cooking|per|energy|serving|www|email|call'
 export type Star = { claim: string; sign: string; /** what the sign leads to, when it is on the photo too */ note: string | null; /** false when the camera may have misread a star */ sure: boolean }
 /** What a star in a table of numbers leads to: "average values", "daily amounts". It says nothing about the claim on the front. */
 const TABLE = /^(?:approx|average|typical|values?|per serve|rda|gda|%|guideline|recommended|based on|calculated|percent|can be adjusted)/i, NUMBERS = /nutrition|information|per 100|amount|serv|energy|fat|sugar|protein|sodium|rda|gda|kcal|\d ?%$/i
@@ -96,11 +101,12 @@ export function stars(text: string): Star[] {
 export function pairs(front: string, back: string): Pair[] {
   const lines = front.split('\n').map(flat).filter(Boolean), list = listOf(back), out: Pair[] = [], say = (re: RegExp) => { const l = lines.find((x) => re.test(x)); return l && short(l, 60) }
   // the note begins with the same sign as the claim; a sign after a word on the back is only another claim
-  const starred = lines.find((l) => /[A-Za-z%][*^†‡#]/.test(l)), sign = starred?.match(/[A-Za-z%]([*^†‡#])/)?.[1]
   // up to four words that end in the sign: stray letters around them are usually the picture
-  const upTo = starred?.match(/(?:[\w&'.,%-]+ ){0,3}[\w&'.,%-]*[A-Za-z%][*^†‡#]/)?.[0] ?? ''
-  const at = sign ? leads(sign, back) : null, note = noteOf(back)
-  if (starred && sign) out.push(at ? { kind: 'star', sign, front: short(upTo, 60), back: at, note: `The ${sign} leads here` } : { kind: 'lost', sign, front: short(upTo, 60), back: '', note: `There is a ${sign} on the front. We have not found its note.` })
+  const marked = lines.flatMap((l) => [...l.matchAll(/(?:[\w&'.,%-]+ ){0,3}[\w&'.,%-]*[A-Za-z%]([*^†‡#])(?![\w*])/g)].map((m) => ({ sign: m[1], says: short(m[0], 60) }))), note = noteOf(back)
+  for (const sign of new Set(marked.map((x) => x.sign))) {
+    const says = [...new Set(marked.filter((x) => x.sign === sign).map((x) => x.says))], at = leads(sign, back, true), front = says.join(' and ')
+    out.push(at ? { kind: 'star', sign, front, back: at, note: says.length > 1 ? `More than one claim has a ${sign}. Look which one this is for` : `The ${sign} leads here` } : { kind: 'lost', sign, front, back: '', note: `There is a ${sign} on the front. We have not found its note.` })
+  }
   if (note && !out.some((p) => p.kind === 'star' && NOTE.test(p.back))) { const name = note.match(/[A-Z][A-Za-z]{3,}/)?.[0], says = name && say(word(name)); if (says) out.push({ kind: 'brand', front: says, back: short(note), note: /\bors\b/i.test(note) ? 'Ask a doctor or pharmacist about ORS' : 'Printed on the back' }) }
   const wheat = say(/\b(?:atta|whole ?wheat|wheat|multi ?grain|brown bread)\b/i), m = list.match(MAIDA), a = list.match(ATTA)
   if (wheat && m) out.push({ kind: 'flour', front: wheat, back: a ? (a.index! < m.index! ? `${a[0]}, ${m[0]}` : `${m[0]}, ${a[0]}`) : m[0], note: !a ? 'Maida is on the list' : m.index! < a.index! ? 'Maida is listed before atta' : 'Both flours are listed' })

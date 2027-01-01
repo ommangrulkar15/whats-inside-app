@@ -59,3 +59,9 @@ test('a food named only as a flavour is not called contained', () => {
   assert.equal(asFlavour('Ingredients: Milk Solids. Contains milk.', 'Milk'), false)
 })
 test('every small sign can be looked up, # too', () => { for (const s of ['*', '^', '†', '‡', '#']) assert.equal(pairs(`Munzo Gold${s}`, `Sugar, Salt. ${s}Gold is only a brand name.`)[0]?.kind, 'star', s) })
+test('every small sign is followed, with its whole note', () => {
+  const back = 'Ingredients: Oats. *High in fibre aids bowel function. Foods high in fibre help you feel fuller for a long time that aids in weight regulation. ^Oat beta glucan helps reduce cholesterol.', p = pairs('Helps manage weight*\nHelps reduce cholesterol^', back)
+  assert.deepEqual(p.filter((x) => x.kind === 'star').map((x) => x.sign), ['*', '^']); assert.match(p[0].back, /weight regulation/)
+  const two = pairs('Masala*\nQuality Spices*', 'Ingredients: Wheat. *Cumin, Chilli, Coriander, Turmeric.'); assert.equal(two.length, 1); assert.match(two[0].front, /Masala\*.*Quality Spices\*/); assert.match(two[0].note, /which/i)
+  assert.doesNotMatch(pairs('Grow*', 'Ingredients: Sugar. *Only a brand name. Ingredients may vary. Store in a cool place.')[0].back, /Store/)
+})

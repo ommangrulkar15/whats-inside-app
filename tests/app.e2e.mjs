@@ -304,3 +304,9 @@ test('every allergy word shows, also when nobody here avoids anything, and a war
   await y.p.getByRole('dialog', { name: 'Ingredients' }).getByText(/could not make out “zorblat”/).waitFor(); await y.close()
   const z = await phone(); await kitchen(z, one({ text: 'Ingredients: Sugar. Contains Wheat & Nut. in Milk, Oats and Soy.' }, [{ id: 'k', name: 'Tara', avoids: ['Milk'] }])); await open(z, 'Milk bar'); await z.p.getByText('Look at one word for Tara').waitFor(); await z.p.locator('.person', { hasText: 'stands in a warning that is cut off' }).waitFor(); await z.close()
 })
+test('the date: the pack says where it is, an unsure one is asked about, and packs without one are counted', async () => {
+  const k = one({ text: 'Ingredients: Milk. Batch no. & Use by. see lid' }); k.packs.push({ ...k.packs[0], id: 'b', name: 'Oat bar', text: 'Ingredients: Oats.', useBy: '2031-03-10', dateBy: 'print', dateHow: 'order' })
+  const x = await phone(); await kitchen(x, k); await x.tab('My food'); await x.p.getByText('2 packs at home. None that we know of past the date. 1 has no date yet.').waitFor(); await x.tab('Home')
+  await open(x, 'Milk bar'); await x.p.locator('.person.date', { hasText: 'The pack says: “see lid”' }).click(); await x.p.getByRole('dialog').getByText('Look there first.').waitFor(); await x.p.keyboard.press('Escape'); await back(x)
+  await open(x, 'Oat bar'); await x.p.locator('.person.date', { hasText: 'Is this right?' }).click(); await x.p.getByText('Is the last day 10 Mar 2031?').waitFor(); await x.p.getByRole('button', { name: 'Yes, that is right' }).click(); await x.p.waitForTimeout(400); assert.equal(await x.p.getByText('Is this right?').count(), 0); await x.close()
+})

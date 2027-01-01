@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { Pencil, Share2, Volume2, PackageOpen, Trash2, ChevronRight, UtensilsCrossed } from 'lucide-react'
 import { addsUp, ALLERGENS, AVOID, INS, checkAll, daysLeft, firstIngredient, flatLabel, readAdditives, salt, saltShare, todayIso, unclear, type Nutrition } from './engine.ts'
 import { KINDS, PRACTICE, kindName, kindOf, type Pack, type Practice } from './data.ts'
-import { day, endDay, useStore } from './store.tsx'
+import { day, endDay, useStore, printedDay } from './store.tsx'
 import { Btn, Chip, Img, MarkIcon, Seg, Switch, buzz, judge, uid, useNav } from './ui.tsx'
 import { Hold } from './alive.tsx'
 
@@ -72,6 +72,7 @@ export function NutritionSheet({ p }: { p: Pack }) {
 export function DateSheet({ p }: { p: Pack }) {
   const { d } = useStore(), { close, say } = useNav(), [v, set] = useState(p.useBy ?? ''), e = endDay(p), [days, setDays] = useState(p.openDays ?? 0)
   return <>{e && <div className="big"><strong>{day(e, true)}</strong><small>{daysLeft(e) < 0 ? `${-daysLeft(e)} days past` : daysLeft(e) === 0 ? 'Today' : `${daysLeft(e)} days left`}{p.dateBy === 'you' ? ', typed by you' : ''}</small></div>}
+    {p.useBy && p.dateHow === 'order' && <><p className="note warn"><b>Is the last day {printedDay(p.useBy, p.useByMonth)}?</b> We saw this date, but not clearly which label it belongs to. Look at your pack.</p><Btn onClick={() => { d({ t: 'pack', pack: { ...p, dateHow: undefined } }); say('Date saved'); close() }}>Yes, that is right</Btn></>}
     <label className="field"><span>Date on the pack</span><input type="date" value={v} onChange={(x) => set(x.target.value)} /></label>
     <Btn disabled={!v || v === p.useBy} onClick={() => { d({ t: 'pack', pack: { ...p, useBy: v, dateBy: 'you' } }); say('Date saved'); close() }}>Save date</Btn>
     <h3>{p.openedOn ? `Opened on ${day(p.openedOn)}` : 'Have you opened it?'}</h3>

@@ -133,12 +133,14 @@ const names = (text: string, what: string, look = ''): Found => { const back = b
 const WORDS: [about: string, front: RegExp, back: (b: Back, m: RegExpMatchArray) => Found | null][] = [
   ['natural', /\b(?:100 ?% |all )?natural\b(?![- ,&/]{0,3}(?:and )?(?:flavou?r|col|identical|nature|artificial|synthetic|\(|mineral|spring|water|source|sugars?|sweet|vitamin|fib|extract|vanilla))/i, (b) => {
     const back = bit(b.list, 'artificial|synthetic|nature[- ]identical') ?? byCode(b.list, SYNTHETIC)
-    return back ? { back, note: 'The ingredients list prints this', look: true } : b.items === 1 ? { back: firstIngredient(b.text) ?? '', note: 'The ingredients list names one food', look: false } : null
+    return back ? { back, note: 'The ingredients list prints this', look: true } : b.items === 1 ? { back: firstIngredient(b.text) ?? '', note: 'The ingredients list names one food', look: false }
+      // Advertising and Claims Regulations 2018, Schedule V, 1(c): "Composite foods shall not themselves be described ... as natural"
+      : b.items > 1 ? { back: short(b.list.replace(HEAD, '').split(/\.(?= |$)/)[0]), note: `FSSAI’s “natural” is for one food with nothing added. This list names ${b.items}`, look: true } : null
   }],
   // "made with pure ghee" is about the ghee, "pure veg" is about the mark
   ['pure', /(?<!(?:with|in|from|of) (?:100 ?% )?)\b(?:100 ?% )?pure\b(?! (?:veg|non))/i, (b) => b.items > 1 ? { back: short(b.list.replace(HEAD, '').split(/\.(?= |$)/)[0]), note: `FSSAI’s “pure” is for one ingredient. This list names ${b.items}`, look: true } : b.items === 1 ? { back: firstIngredient(b.text) ?? '', note: 'The ingredients list names one food', look: false } : null],
-  ['fresh', /\b(?:(?:farm|garden|100 ?%|always|oven|naturally)[- ]fresh|freshly (?:packed|made|baked|picked|squeezed|pressed)|fresh (?:from|juice|fruits?|tomato(?:es)?|milk|taste))\b/i, added],
-  ['homemade', /\bhome[- ]?(?:made|cooked|style)\b|\bghar (?:jaisa|ka)\b/i, added],
+  ['fresh', /\b(?:(?:farm|garden|100 ?%|always|oven|naturally)[- ]fresh|freshly (?:packed|made|baked|picked|squeezed|pressed)|fresh (?:from|juice|fruits?|tomato(?:es)?|milk|taste))\b/i, (b) => added(b) ?? (b.items > 1 ? { back: '', note: 'FSSAI keeps “fresh” for food that is only washed, peeled, cut or chilled', look: true } : null)],
+  ['homemade', /\bhome[- ]?(?:made|cooked|style)\b|\bghar (?:jaisa|ka)\b/i, (b) => added(b) ?? { back: '', note: 'FSSAI says such words may not give a wrong impression. A pack cannot show who made it', look: true }],
   ['chemical free', none('chemicals?'), added],
   ['traditional', /\b(?:traditional(?:ly)?|authentic|genuine)\b/i, () => ({ back: '', note: 'We cannot check this word from a pack', look: true })],
   ['organic', /\borganic\b(?! acids?)/i, (b) => names(b.text, 'jaivik bharat|india organic|\\bnpop\\b|\\bpgs\\b', 'Look for the Jaivik Bharat mark. ')],
@@ -182,8 +184,11 @@ const BODY: [about: string, re: RegExp, number?: string][] = [
   ['immunity', /\bimmun(?:ity|e)\b/i],
   ['brain', /\bbrains?\b|\bmemory\b|\bcognitive\b|\b(?:mental|improves?|better|sharper) (?:focus|concentration|alertness|minds?)\b|\bstronger,? sharper\b/i],
   ['energy', /\b(?:instant|all[- ]day|long[- ]lasting|lasting|sustained|boosts?|gives(?: you)?|more|extra|full of) energy\b|\benergy (?:boost\w*|all day|that lasts)\b|\bstamina\b|\bfights? (?:fatigue|tiredness)\b/i, 'calorie'],
+  ['blood', /\b(?:purif\w*|cleans\w*|detox\w*) (?:the |your )?blood\b|\bblood purif\w+/i],
+  // Schedule III, 2: a claim about blood pressure needs sodium up to 120 mg in 100 g
+  ['blood pressure', /\b(?:high |low(?:er)?s? |risk of )?(?:bp|blood pressure)\b|\bhypertension\b/i, 'sodium'],
   ['bones', /\b(?:strong(?:er)?|healthy|healthier) (?:bones?|teeth|joints?)\b|\bbone (?:health|strength|density)\b|\bbones? (?:and|&) (?:teeth|joints?|muscles?)\b|\bjoint (?:health|care|support)\b/i, 'calcium'],
-  ['heart', /\bheart[- ](?:health\w*|friendly|care|smart)\b|\b(?:healthy|good for|love|care for|great for) (?:the |your |a )?(?:healthy )?heart\b|\b(?:lowers?|reduces?|controls?|manages?) (?:\w+ )?(?:cholesterol|blood pressure)\b/i, 'saturated fat'],
+  ['heart', /\bheart[- ](?:health\w*|friendly|care|smart)\b|\b(?:healthy|good for|love|care for|great for) (?:the |your |a )?(?:healthy )?heart\b|\b(?:lowers?|reduces?|controls?|manages?) (?:\w+ )?cholesterol\b/i, 'saturated fat'],
   ['digestion', /\bdigestion\b|\beas(?:y|ily|ier) (?:to )?digest\w*|\bdigestive (?:health|care|support|comfort|system)\b|\bgut[- ](?:health\w*|friendly|care)\b|\bconstipation\b/i, 'fibre'],
   ['blood sugar', /\bdiabet\w+|\bblood (?:sugar|glucose)\b|\bsugar (?:control|management)\b|\binsulin\b/i, 'sugar'],
   ['skin and hair', /\b(?:glowing|healthy|radiant|clear|youthful|better|beautiful) (?:skin|hair)\b|\b(?:skin|hair) (?:health|care|glow|growth|(?:and|&) (?:hair|skin|nails))\b|\banti[- ]?age?ing\b/i],
@@ -257,6 +262,8 @@ export function claims(front: string, text: string, nut: Nutrition, unit?: 'g' |
   const ors = f.match(/\bORS[A-Z]{0,2}\b/), salts = ors ?? f.match(/\belectrolytes?\b|\brehydrat\w+/i), not = text.match(NOT_ORS)
   if (salts && !b.pairs.some((p) => p.kind === 'brand')) {
     const back = not ? flat(not[0]) : ors ? text.match(DRINK)?.[0] : undefined
+    // FSSAI, Direction under section 16(5), 8 April 2022: the term "ORS" on a food label "is not allowed". A medicine with its I.P. formula is no food
+    if (!back && ors && !/oral rehydration salts?|\bI\.? ?P\b/i.test(`${f} ${text}`)) add('ors', ors[0], { back: '', note: 'FSSAI does not allow “ORS” on a food label. Ask a doctor or pharmacist about ORS', look: true })
     if (back) add('ors', salts[0], { back: short(flat(back)), note: 'Ask a doctor or pharmacist about ORS', look: true })
   }
 

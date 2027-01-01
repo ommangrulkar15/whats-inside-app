@@ -48,3 +48,32 @@ test('words of the nutrition table are never taken for an allergy word', () => {
   assert.deepEqual(flatLabel(t).items.map((x) => x.name), ['Peanut', 'Jaggery', 'Liquid Glucose'])
   assert.deepEqual(unclear('Contains wheat and zorblat.'), ['zorblat'], 'a word we do not know is still asked about')
 })
+// 7
+test('a dotted date without its signs is read under a label, or as a pair', () => {
+  assert.deepEqual(days('Date of Manufacture Use By\n11 12 2026 10 03 2027'), ['2026-12-11', '2027-03-10', 'label'])
+  assert.deepEqual(days('Date of Manufacture   Use By\nRs.0.48.P 9 11 12 2026 10 03 2027'), ['2026-12-11', '2027-03-10', 'label'])
+  assert.deepEqual(days('Rs.0.48.P 9 11 12 2026 10 03 2027'), ['2026-12-11', '2027-03-10', 'order'], 'without labels the app asks')
+  assert.equal(details('Energy 12 10 2026 kcal').useBy, undefined, 'three loose numbers alone are no date')
+})
+test('values one row away from their labels: nothing is packed in the future, and a date is no batch', () => {
+  const d = details('BATCH: 26NOV2026\nMFD: 26NOV2027\nUSE BY:', '2027-01-01'); assert.deepEqual([d.packed?.iso, d.useBy?.iso, d.how, d.batch], ['2026-11-26', '2027-11-26', 'order', undefined])
+})
+// 8. FSSAI Labelling and Display Regulations 2020, 5(14): wheat, rye, barley, oats and spelt are "cereals containing gluten"
+test('oats, barley and rye are gluten cereals', () => {
+  assert.equal(found('Ingredients: Rolled Oats.').Gluten, 'contains'); assert.equal(found('Ingredients: Sugar, Barley malt').Gluten, 'contains')
+  assert.equal(found('Ingredients: Rolled Oats.').Wheat, undefined); assert.equal(found('May contain traces of other gluten containing cereals.').Gluten, 'may')
+  const w = found('Ingredients: Wheat flour.'); assert.deepEqual([w.Wheat, w.Gluten], ['contains', undefined], 'wheat is named once')
+  const both = found('Ingredients: Wheat flour, Wheat gluten.'); assert.deepEqual([both.Wheat, both.Gluten], ['contains', undefined])
+  assert.equal(checkAll('Ingredients: Wheat flour.', ['Gluten'])[0].kind, 'contains', 'who avoids gluten is still warned about wheat')
+  assert.equal(found('Ingredients: Sugar, Salt. Gluten free.').Gluten, undefined)
+})
+// 9
+test('"free from nuts" is not a warning, and the words after it still count', () => {
+  assert.deepEqual(found('Ingredients: Sugar. Made in a facility free from nuts.'), {}); assert.deepEqual(found('Free from milk, egg and nuts.'), {})
+  assert.equal(found('Free from preservatives, milk solids, sugar').Milk, 'contains'); assert.equal(found('Free from nuts. Contains milk.').Milk, 'contains'); assert.equal(found('Free from egg. May contain nuts.')['Tree nuts'], 'may')
+})
+// 13
+test('a pack that says where its date is', () => {
+  for (const [t, where] of [['& Use by. see lid', 'see lid'], ['Expiry date: See under the seal', 'See under the seal'], ['For Batch No., Pkd. & Use by see on the cap', 'see on the cap'], ['Best before date printed on the side of pack', 'printed on the side of pack']]) assert.equal(details(t).where, where)
+  for (const t of ['MFD, Use by: see below', 'Use by 10/03/27', 'Close the lid tightly']) assert.equal(details(t).where, undefined, t)
+})

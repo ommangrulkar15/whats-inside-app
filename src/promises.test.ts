@@ -89,11 +89,11 @@ test('"no ..." claims and the list', () => {
 test('words FSSAI has a meaning for', () => {
   const SOUP = 'Ingredients: Water, Tomato, Acidity Regulator (INS 330), Natural and Artificial Flavouring Substances.'
   assert.equal(one('100% Natural', SOUP, 'natural')!.look, true); assert.deepEqual(see(one('All natural', 'Ingredients: Almonds.', 'natural')), ['Almonds', false])
-  silent('Natural flavour', SOUP); silent('Naturally tasty', SOUP); silent('Natural', 'Ingredients: Oats, Natural flavouring substances.')
+  silent('Natural flavour', SOUP); silent('Naturally tasty', SOUP)
   assert.equal(one('Pure', 'Ingredients: Milk, Sugar, Salt.', 'pure')!.note, 'FSSAI’s “pure” is for one ingredient. This list names 3'); assert.equal(one('100% Pure Honey', 'Ingredients: Honey.', 'pure')!.look, false)
   silent('Pure Veg', LIST); silent('Made with pure ghee', LIST)
-  assert.equal(one('Farm fresh', SOUP, 'fresh')!.back, 'Acidity Regulator (INS 330)'); silent('Keep fresh in the fridge', SOUP); silent('Farm fresh', LIST)
-  assert.equal(one('Homemade taste', SOUP, 'homemade')!.look, true); silent('Homemade', LIST); silent('Home delivery', SOUP)
+  assert.equal(one('Farm fresh', SOUP, 'fresh')!.back, 'Acidity Regulator (INS 330)'); silent('Keep fresh in the fridge', SOUP); assert.match(one('Farm fresh', LIST, 'fresh')!.note, /only washed, peeled, cut or chilled/); silent('Farm fresh', 'Ingredients: Spinach.')
+  assert.equal(one('Homemade taste', SOUP, 'homemade')!.look, true); assert.match(one('Homemade', LIST, 'homemade')!.note, /wrong impression/); silent('Home delivery', SOUP)
   assert.equal(one('Chemical free', SOUP, 'chemical free')!.look, true); silent('Chemical free', LIST)
   assert.equal(one('Traditional recipe', LIST, 'traditional')!.back, ''); silent('Trade mark', LIST)
   assert.deepEqual(see(one('Organic oats', LIST + 'Jaivik Bharat', 'organic')), ['Jaivik Bharat', false]); assert.match(one('Organic', LIST, 'organic')!.note, /We did not find this in the part we read$/); silent('Organic acid', LIST)
@@ -141,3 +141,12 @@ test('every line is short, neutral and quotes the pack', () => {
   for (const c of all) { assert.ok(c.note.length <= 90 && c.front.length <= 90 && c.back.length <= 90, JSON.stringify(c)); assert.doesNotMatch(c.note, /—|\.$|\b(?:fake|false|lie|misleading|illegal|violates?|healthy|unhealthy|safe|bad)\b/i); assert.ok(c.back || c.note.includes(NOT_FOUND) || c.note.startsWith('We cannot check')) }
 })
 test('"no maida" is shown beside a wheat claim too', () => { assert.ok(claims('Butter Cookies\nNo Maida\nMade with whole wheat', 'Ingredients: Refined wheat flour (Maida) 60%, Sugar, Salt', {}).some((c) => c.front === 'No Maida' && c.look)) })
+// Each of these is checked against FSSAI's own text, see whats-inside-claim-rules.md
+test('natural, fresh, home-made, ORS, blood and blood pressure on the front', () => {
+  const T = 'Ingredients: Sugar, Maltodextrin, Milk solids, Salt. Contains milk.', one = (f: string, n = {}) => claims(f, T, n, 'g')[0]
+  assert.match(one('100% Natural').note, /“natural” is for one food with nothing added/); assert.ok(one('100% Natural').look); assert.equal(one('Natural flavours'), undefined)
+  assert.equal(claims('Natural', 'Ingredients: Almonds.', {}, 'g')[0].look, false)
+  assert.match(one('Freshly packed').note, /FSSAI/); assert.match(one('Home-made taste').note, /FSSAI/)
+  assert.match(one('ORS Plus').note, /FSSAI does not allow “ORS” on a food label/); assert.equal(claims('ORS', 'Oral Rehydration Salts I.P. Sodium chloride', {}, 'g').length, 0, 'the medicine itself')
+  assert.equal(one('Purifies the Blood').about, 'blood'); assert.match(one('Helps reduce risk of high BP', { sodium: 300 }).back, /Sodium 300 mg/)
+})
