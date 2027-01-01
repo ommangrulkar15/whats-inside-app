@@ -102,7 +102,7 @@ export const mustCompare = (p: Pack, people: Person[]) => p.checked === false &&
 const stated = (text: string, f: Find) => { const line = [...text.matchAll(/(?<!may )(?<!may also )\bcontains?\b:?([^.\n]*)/gi)].map((m) => checkAll(m[0], [f.avoid])[0]).find((x) => x?.kind === 'contains'); return line ? { above: 'Contains', word: line.word } : { above: 'In the ingredients', word: f.word } }
 /** One place decides what a result says. It never says a pack is safe. */
 export function judge(p: Pack, people: Person[]): Verdict {
-  const v = verdict(p, people), you = (t: string) => t.replace(/\bMe avoids\b/g, 'You avoid').replace(/\bMe eats\b/g, 'You eat').replace(/\bfor Me\b/g, 'for you').replace(/^Me: /, 'You: ')
+  const v = verdict(p, people), you = (t: string) => t.replace(/\bwhat Me avoids\b/, 'what you avoid').replace(/\bMe avoids\b/g, 'You avoid').replace(/\bMe eats\b/g, 'You eat').replace(/\bfor Me\b/g, 'for you').replace(/^Me: /, 'You: ')
   return people.some((x) => x.name === 'Me') ? { ...v, title: you(v.title), rows: v.rows.map((r) => ({ ...r, text: you(r.text) })) } : v
 }
 function verdict(p: Pack, people: Person[]): Verdict {
@@ -117,8 +117,8 @@ function verdict(p: Pack, people: Person[]): Verdict {
     if (!has) return { person, finds, tone: 'warn', text: `${person.name}: no ingredients to check yet` }
     if (!person.avoids.length) return { person, finds, tone: 'plain', text: `${person.name} avoids nothing yet` }
     if (!top && lost) return { person, finds, tone: 'warn', text: `${person.name}${lost.replace('. We', ': we')}` }
-    if (!top && p.checked === false) return { person, finds, tone: 'warn', text: `${person.name}: nothing was read, but compare the words with your pack first` }
-    if (!top) return { person, finds, tone: web ? 'warn' : 'plain', text: web ? `${person.name}: not in the listing. Check the pack` : `${person.name}: nothing on the list is printed` }
+    if (!top && p.checked === false) return { person, finds, tone: 'warn', text: `${person.name}: nothing found, but check the words first` }
+    if (!top) return { person, finds, tone: web ? 'warn' : 'plain', text: web ? `${person.name}: not in the listing. Check the pack` : `${person.name}: nothing found in the words we read` }
     const un = top.kind === 'unsure' ? undefined : finds.find((f) => f.kind === 'unsure'), odd = un ? `. Look again: “${un.word}” may mean ${low(un.avoid)}` : lost
     const by = (k: Find['kind']) => finds.filter((f) => f.kind === k).map((f) => low(f.avoid))
     const may = finds.some((f) => f.kind === 'may') ? `May contain ${list([...new Set(finds.filter((f) => f.kind === 'may').map((f) => f.word))])}` : ''
@@ -142,8 +142,8 @@ function verdict(p: Pack, people: Person[]): Verdict {
   const who = (x: typeof all) => list([...new Set(x.map((y) => y.who))]), n = left(p), e = endDay(p), late = n !== undefined && n < 0
   const also = (x: typeof all) => { const l = no.filter((y) => !x.some((z) => z.who === y)); return l.length ? `. Not for ${list(l)}` : '' }
   const dated = () => e ? { above: p.openedOn && e !== p.useBy ? 'Opened, use by' : 'Use by', word: e === p.useBy ? (p.useByMonth ? printedDay(e, true) : day(e)) : day(e), below: p.dateBy === 'you' || typed ? 'typed by you' : p.dateHow === 'order' ? 'is this right?' : p.dateHow === 'sum' ? 'worked out' : where, printed: real && p.dateBy !== 'you' && !p.dateHow && e === p.useBy } : { above: 'Use by', word: '?', below: 'not read yet', printed: false }
-  if (bad[0]) return { rows, tone: 'bad', title: `${who(bad)} ${new Set(bad.map((x) => x.who)).size > 1 ? 'avoid' : 'avoids'} this${late ? ', and it is past its date' : ''}${also(bad)}`, lens: { ...stated(p.text, bad[0].f), below: where, printed: real } }
-  if (may[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: late ? 'Past its date' : `Check with care for ${who(may)}${also(may)}`, lens: { above: 'May contain', word: may[0].f.word, below: where, printed: real } }
+  if (bad[0]) return { rows, tone: 'bad', title: `Not for ${list([...new Set([...bad.map((x) => x.who), ...no])])}${late ? ', and it is past its date' : ''}`, lens: { ...stated(p.text, bad[0].f), below: where, printed: real } }
+  if (may[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Warning for ${who(may)}${late ? ', and it is past its date' : ''}${also(may)}`, lens: { above: 'May contain', word: may[0].f.word, below: where, printed: real } }
   if (un[0]) return { rows, tone: no.length ? 'bad' : 'warn', title: `Look at one word for ${who(un)}${also(un)}`, lens: { above: 'Is this word', word: un[0].f.word, below: 'what it says?', printed: false } }
   const seen = word && { above: rows.some((r) => r.diet?.word === word && r.diet.kind === 'check') ? 'May contain' : 'In the ingredients', word, below: where, printed: real }
   if (no.length) return { rows, tone: 'bad', title: `Not for ${list(no)}${late ? ', and it is past its date' : ''}`, lens: seen || dated() }
@@ -151,13 +151,13 @@ function verdict(p: Pack, people: Person[]): Verdict {
   if (blur && people.some((x) => x.avoids.length)) return { rows, tone: 'warn', title: late ? 'Past its date' : 'Look at one word in the warning', lens: { above: 'Is this word', word: blur, below: 'what it says?', printed: false } }
   // nobody added yet: the allergens still come first, or a clean-looking answer could be read as an all clear
   const loud = people.some((x) => x.avoids.length) ? undefined : checkAll(p.text, ALLERGENS)[0]
-  if (loud) return { rows, tone: 'warn', title: late ? 'Past its date' : 'Here is what is printed', lens: { above: loud.kind === 'contains' ? 'In the ingredients' : loud.kind === 'may' ? 'May contain' : 'Is this word', word: loud.word, below: loud.kind === 'unsure' ? 'what it says?' : where, printed: real && loud.kind !== 'unsure' } }
+  if (loud) return { rows, tone: 'warn', title: late ? 'Past its date' : 'Allergy words on this pack', lens: { above: loud.kind === 'contains' ? 'In the ingredients' : loud.kind === 'may' ? 'May contain' : 'Is this word', word: loud.word, below: loud.kind === 'unsure' ? 'what it says?' : where, printed: real && loud.kind !== 'unsure' } }
   if (late) return { rows, tone: 'warn', title: 'Past its date', lens: dated() }
   if (!has) return { rows, tone: 'warn', title: 'We need the ingredients', lens: { above: 'We have', word: '0', below: 'ingredients so far', printed: false } }
   const line = p.text.match(/may (?:also )?contain(?: traces of)? ([a-z ]{3,20})/i), again = kind('again'), look = kind('check')
   if (again.length) return { rows, tone: 'warn', title: `Look again for ${list(again)}`, lens: seen || dated() }
-  const compare = mustCompare(p, people)
-  const title = compare ? 'Compare the words first' : web ? 'Check the pack before eating' : look.length ? `Check one thing for ${list(look)}` : kind('unmarked').length ? 'Veg mark not checked' : people.some((x) => x.avoids.length) ? 'Nothing on your lists is printed' : line ? 'This pack prints a warning' : 'Here is what is printed'
+  const compare = mustCompare(p, people), careful = people.filter((x) => x.avoids.length).map((x) => x.name)
+  const title = compare ? 'Check our reading first' : web ? 'Check the pack before eating' : look.length ? `Check one thing for ${list(look)}` : kind('unmarked').length ? 'Veg mark not checked' : careful.length ? `We did not find what ${careful.length > 2 ? 'people here avoid' : `${list(careful)} ${careful.length > 1 ? 'avoid' : 'avoids'}`}` : line ? 'This pack prints a warning' : 'Here is what is printed'
   if (line && !people.length) return { rows, tone: 'warn', title, lens: { above: 'May contain', word: line[1].trim(), below: where, printed: real } }
   return { rows, tone: web || compare || rows.some((r) => r.tone === 'warn') ? 'warn' : 'plain', title, lens: seen || dated() }
 }

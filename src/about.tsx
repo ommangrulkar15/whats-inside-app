@@ -1,12 +1,13 @@
 // Everything a pack says about itself, and help to find the parts that are hard to see.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Camera, Image as Pic, Lightbulb, Pencil } from 'lucide-react'
+import { Camera, Image as Pic, Lightbulb, Package, Pencil, ScanBarcode, TriangleAlert } from 'lucide-react'
 import { ALLERGENS, check, daysLeft, todayIso } from './engine.ts'
-import { WHERE, details, goodCode, type Details } from './details.ts'
+import { WHERE, barcodeSays, details, goodCode, type Details } from './details.ts'
 import { kindOf, type Pack } from './data.ts'
 import { endDay, printedDay, useStore } from './store.tsx'
 import { Btn, buzz, useNav } from './ui.tsx'
 import { Crop } from './crop.tsx'
+import { Line } from './sheets.tsx'
 import { Choose, phone } from './camera.tsx'
 import { readBarcode, readPhotos } from './read.ts'
 
@@ -71,8 +72,15 @@ function WebSheet({ p }: { p: Pack }) {
     <div className="print" data-soft><small>Ingredients, as someone typed them there</small><p>{w.text || 'No ingredients on the list.'}</p></div>
     <p className="fine">Open Food Facts is a free list that anyone can add to{w.updated ? `. This entry was last changed on ${printedDay(w.updated)}` : ''}. It may be old or about another size. What your pack prints always counts more.</p></>
 }
-/** The whole story of a pack in one card. What is missing can be added right there. */
-export function About({ p }: { p: Pack }) {
+/** Two lines on the answer: what became of the barcode, and the whole story of the pack behind a tap. */
+export function AboutLines({ p }: { p: Pack }) {
+  const { d } = useStore(), { sheet, close, say } = useNav(), b = barcodeSays(p, extra(p)), about = () => sheet('About this pack', <About p={p} />)
+  const type = () => sheet('About this pack', <InfoSheet p={p} save={(q) => { d({ t: 'pack', pack: q }); buzz(); say('Saved'); close() }} />)
+  return <>{b && <Line icon={b.look ? <TriangleAlert className="warn" /> : <ScanBarcode />} title={b.title} note={b.note} onClick={b.list ? () => sheet('From the free public list', <WebSheet p={p} />) : p.code && !b.look ? about : type} />}
+    <Line icon={<Package />} title="About this pack" note="Dates, price, weight and maker" onClick={about} /></>
+}
+/** The whole story of a pack. What is missing can be added right there. */
+function About({ p }: { p: Pack }) {
   const { d } = useStore(), { sheet, close, say } = useNav(), save = (q: Pack) => { d({ t: 'pack', pack: q }); buzz(); say('Saved'); close() }, edit = () => sheet('About this pack', <InfoSheet p={p} save={save} />), hunt = () => sheet('Find the date', <DateHunt p={p} save={save} />)
   const end = endDay(p), t = todayIso(), n = end ? daysLeft(end) : undefined, all = end && p.madeOn ? daysLeft(end, p.madeOn) : 0, done = all > 0 ? Math.min(1, Math.max(0, daysLeft(t, p.madeOn!) / all)) : 0, money = (v: number) => `₹${v % 1 ? v.toFixed(2) : v}`
   const rows: [string, ReactNode, (() => void)?][] = [
@@ -82,8 +90,8 @@ export function About({ p }: { p: Pack }) {
     ['You paid', p.paid !== undefined ? <>{money(p.paid)}{p.mrp && p.paid < p.mrp ? <em>{money(+(p.mrp - p.paid).toFixed(2))} less</em> : null}</> : undefined, edit],
     ['Weight', p.grams ? `${p.grams} ${p.unit ?? 'g'}` : undefined], ['Batch', p.batch], ['Barcode', p.code], ['Free public list', p.web === null ? 'Not on the list yet' : p.web ? <button type="button" onClick={() => sheet('From the free public list', <WebSheet p={p} />)}>{extra(p).length ? `Also names ${extra(p).join(', ')}` : 'See what it says'}</button> : undefined], ['FSSAI licence', p.licence], ['Customer care', p.care],
   ]
-  return <section className="aboutp"><header><h2>About this pack</h2><button type="button" onClick={edit}><Pencil />Edit</button></header>
+  return <section className="aboutp">
     {all > 0 && n !== undefined && <div className="life"><i><u style={{ transform: `scaleX(${done})` }} /></i><span><b>Packed</b>{printedDay(p.madeOn!, p.madeMonth)}</span><span><b>{n < 0 ? `${-n} days past` : n === 0 ? 'Last day' : `${n} days left`}</b>{printedDay(end!, p.useByMonth && end === p.useBy)}</span></div>}
     <dl>{rows.filter(([, v, add]) => v !== undefined || add).map(([l, v, add]) => <div key={l}><dt>{l}</dt><dd>{v ?? <button type="button" onClick={add}>Add</button>}</dd></div>)}</dl>
-    {!p.useBy && <Btn className="tint" onClick={hunt}><Camera /> Help me find the date</Btn>}</section>
+    <Btn kind="edge" onClick={edit}><Pencil /> Edit</Btn></section>
 }

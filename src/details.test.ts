@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMonths, details, goodCode, lasts } from './details.ts'
+import { addMonths, barcodeSays, details, goodCode, lasts } from './details.ts'
 
 test('grey dot print on a chocolate box: packed, expiry, price, batch', () => {
   // as our reader gives it, letter mistakes included
@@ -32,3 +32,8 @@ test('a price never comes from the table of numbers, and a printer code is not a
   assert.equal(details('M.R.P. Rs. 20/- (Incl. of all taxes)').mrp, 20); assert.equal(details('MRP ₹ 45.00\nUSP ₹0.45/g').mrp, 45); assert.equal(details('MRP ₹0.45/g').mrp, undefined)
 })
 test('a price on the line under its name', () => { assert.equal(details('Packed on.\n:Sept.2026\nM.R.P.\n:100.00\n(Incl.of all Taxes)').mrp, 100); assert.equal(details('MRP\n12.50 g').mrp, undefined); assert.equal(details('MRP:\n24\nBatch').mrp, undefined) })
+test('the barcode line says what happened, and never hides a word the list adds', () => {
+  const code = '8901234567890', says = (p: object, more?: string[]) => { const b = barcodeSays({ source: 'photo', ...p }, more)!; return `${b.title}. ${b.note}` }
+  assert.match(says({}), /^We could not read a barcode in your photos/); assert.match(says({ code }), /^Barcode read.*not looked it up/); assert.match(says({ code, web: null }), /not on the free public list yet/); assert.match(says({ code, web: {} }), /^Barcode read. It is on the free public list/)
+  assert.match(says({ code, web: {} }, ['peanuts']), /also names peanuts.*check/); assert.match(says({ code: '8901234567891' }), /One digit looks wrong/); assert.equal(barcodeSays({ source: 'sample' }), undefined)
+})
