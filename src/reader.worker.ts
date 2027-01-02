@@ -47,12 +47,13 @@ async function look(find: Awaited<ReturnType<typeof open>>, read: Read[], side0:
     const n = Math.max(48, Math.min(2400, Math.ceil((48 * WIDE * r.w) / r.h / 8) * 8)), l = await read[by](cut(img, r, n, 48), n)
     return { ...r, letters: l.map((x) => ({ ...x, t: ((x.t + 0.5) * 8) / n })), sure: mean(l) }
   }
-  /** A stamp up the side of a pack can run up or down. The one read upside down gives only guesses. */
+  /** A stamp up the side of a pack can run up or down. The one read upside down gives only guesses.
+   *  Never for the lines that tell which way up the photo is: read both ways, they would fit every way. */
   const upOrDown = async (r: Rect, by: number) => { const l = await line(r, by); if (r.uy < 0.7 || l.sure > 0.9) return l; const o = await line(half(r), by); return o.sure > l.sure ? o : l }
   /** All of them, shared between the readers. Two at a time each, so none waits for its next line. */
-  const each = async (todo: Rect[], onLine = (_: Rect) => {}) => {
+  const each = async (todo: Rect[], onLine = (_: Rect) => {}, read1 = line) => {
     const left = [...todo], out: Line[] = []
-    await Promise.all([...read, ...read].map(async (_, i) => { for (let r; (r = left.shift());) { const l = await upOrDown(r, i % read.length), at = list.indexOf(r); out.push(l); if (at >= 0) tell({ line: at, text: l.sure < 0.5 ? '' : l.letters.map((x) => x.c).join('') }); onLine(r) } }))
+    await Promise.all([...read, ...read].map(async (_, i) => { for (let r; (r = left.shift());) { const l = await read1(r, i % read.length), at = list.indexOf(r); out.push(l); if (at >= 0) tell({ line: at, text: l.sure < 0.5 ? '' : l.letters.map((x) => x.c).join('') }); onLine(r) } }))
     return out
   }
   // is the photo the right way up? Try a few long lines both ways
@@ -64,7 +65,7 @@ async function look(find: Awaited<ReturnType<typeof open>>, read: Read[], side0:
   const over = sure(read2) > sure(read1), turn = down ? (over ? 1 : 3) : over ? 2 : 0, few = over ? read2 : read1
   if (turn && sure(few) > 0.8) { onStep(1); return toLook(few, turn) }
   const rest = list.filter((r) => !long.includes(r)), total = side(rest); let done = 0
-  return toLook([...read1, ...await each(rest, (r) => { done += r.w; onStep(0.45 + (0.55 * done) / total) })], turn)
+  return toLook([...read1, ...await each(rest, (r) => { done += r.w; onStep(0.45 + (0.55 * done) / total) }, upOrDown)], turn)
 }
 type Model = { wasm: ArrayBuffer; model: ArrayBuffer; base: string }
 type Lines = { x: Float32Array<ArrayBuffer>; w: number }

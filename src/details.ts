@@ -35,7 +35,8 @@ function dates(t: string): Hit[] {
   // dot printers leave the signs out: "11 12 2026". Three loose numbers are only a date under a label for one, or beside a second one
   const twice = [...t.matchAll(/(?<![\d/.,-])\d{2} \d{2} 20\d{2}[^a-z\d\n]{1,6}\d{2} \d{2} 20\d{2}(?!\d)/g)].map((m) => [m.index!, m.index! + m[0].length])
   for (const x of t.matchAll(/(?<![\d/.,-])(\d{2}) (\d{2}) (20\d{2})(?!\d| ?%)/g)) if (LABEL.test(t.slice(Math.max(0, x.index! - 90), x.index!)) || twice.some(([a, b]) => x.index! >= a && x.index! < b)) one(x, x[3], +x[2], x[1])
-  return out.sort((a, b) => a.at - b.at)
+  // "MAY 2024" and elsewhere "15 MAY 2024": the same stamp, once with its first digits cut off
+  return out.filter((h) => !h.month || !out.some((x) => !x.month && x.from.slice(0, 7) === h.from.slice(0, 7))).sort((a, b) => a.at - b.at)
 }
 const LABEL = new RegExp(`(?<![a-z])(?:${PACKED}|${LAST})(?![a-z])`)
 /** "Date of manufacture   Use by", and both dates after that: the first label belongs to the first date. */
@@ -123,7 +124,7 @@ export function details(text: string, today = todayIso()): Details {
   const near = (a: Hit, b: Hit) => all.some((q) => q.from === b.from && Math.abs(a.line - q.line) < 4), other = (h: Hit) => h !== packed && h !== last && !labelOf(t, h), has = (w: string) => new RegExp(`(?<![a-z])(?:${w})(?![a-z])`).test(t)
   if (packed && !last && has(LAST)) { const p = packed, x = all.find((h) => other(h) && h.to < p.from && near(h, p)); if (x) { last = p; packed = x; out.how = 'order' } }
   if (last && !packed && has(PACKED)) { const l = last, x = all.find((h) => other(h) && h.to < l.from && near(h, l)); if (x) packed = x }
-  if (last && !packed && has(PACKED)) { const l = last, x = all.find((h) => other(h) && h.from > l.to && near(h, l)); if (x) { packed = l; last = x; out.how = 'order' } }
+  if (last && !packed) { const l = last, x = all.find((h) => other(h) && h.from > l.to && (has(PACKED) ? near(h, l) : h.line === l.line)); if (x) { packed = l; last = x; out.how = 'order' } }
   // and none is good for more than six years: then one digit was misread
   if (packed && last && +last.to.slice(0, 4) - +packed.from.slice(0, 4) > 6) { last = undefined; delete out.how }
   if (packed) out.packed = day(packed, false)

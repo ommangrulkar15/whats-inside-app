@@ -83,3 +83,8 @@ test('a closer look never loses the stamp of the wider one', () => {
   const d = details([close, ...stampLeft(close, wide)].join('\n'), '2027-01-01'); assert.deepEqual([d.packed?.iso, d.useBy?.iso, d.mrp, d.batch], ['2025-09-01', '2027-09-30', 450, '47190265'])
   assert.deepEqual(stampLeft(wide, close), []); assert.deepEqual(stampLeft(wide, wide), [])
 })
+test('a stamp cut at its edge does not beat the whole one, and after one label the later day counts', () => {
+  const d = (t: string) => { const x = details(t, '2027-01-01'); return [x.packed?.iso, x.useBy?.iso] }
+  assert.deepEqual(d('NET WEIGHT\nUSE BY\nMAY 2024 14 MAY 20\nDATE OF\nUSE BY\n15MAY 2024 14 MAY 2025'), ['2024-05-15', '2025-05-14'])
+  assert.deepEqual(d('USE BY\nMAY 2024'), [undefined, '2024-05-31'])
+})
