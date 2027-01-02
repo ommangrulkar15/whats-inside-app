@@ -231,6 +231,14 @@ test('several photos at once: one that does not open never costs the others, and
   await x.p.locator('.codeline').getByText('Not on the free public list yet').waitFor(); assert.equal(await x.p.getByRole('button', { name: 'Show me the answer' }).count(), 0, 'a side nobody read is never called complete')
   await x.p.getByRole('button', { name: 'Show what we could read' }).click(); await x.p.locator('main[data-view=result]').waitFor(); await x.p.waitForTimeout(400); const p = (await saved(x)).packs[0]; assert.match(p.text, /noodle/i); assert.deepEqual([p.code, p.barcode, p.partly], ['8901234567890', 'unlisted', true]); assert.ok(x.errors.splice(0).every((e) => /openfoodfacts/.test(e))); await x.close()
 })
+test('a photo that lies on its side, or upside down, is read like one held straight', async () => {
+  for (const turn of [1, 2, 3]) {
+    const x = await phone(); await x.tab('Scan'); const p = await picture(x, 'img/b-salted.webp')
+    p.buffer = Buffer.from(await x.p.evaluate(async ([b, turn]) => { const i = await createImageBitmap(new Blob([new Uint8Array(b)])), c = document.createElement('canvas'), side = turn % 2; c.width = side ? i.height : i.width; c.height = side ? i.width : i.height; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate((turn * Math.PI) / 2); g.drawImage(i, -i.width / 2, -i.height / 2); return [...new Uint8Array(await (await new Promise((ok) => c.toBlob(ok))).arrayBuffer())] }, [[...p.buffer], turn]))
+    await snap(x, p); await readNow(x); await x.p.getByRole('button', { name: 'Show me the answer' }).click({ timeout: 90000 }); await x.p.waitForTimeout(500)
+    const t = (await saved(x)).packs[0].text; assert.match(t, /traces of nuts/i, `turned ${turn}`); assert.match(t, /potato/i, `turned ${turn}`); await x.close()
+  }
+})
 test('front and back given the wrong way round are both read, also when the phone slept in between', async () => {
   const x = await phone(); await x.tab('Scan'); await x.p.locator('.scan input[type=file]').evaluate((i) => { i.multiple = true })
   await snap(x, await picture(x, 'img/f-noodles.webp')); await x.p.getByRole('button', { name: /^Front/ }).click(); const f = x.p.waitForEvent('filechooser'); await x.p.getByRole('dialog').getByRole('button', { name: /Upload a photo/ }).click(); await (await f).setFiles(await picture(x, 'img/b-noodles.webp')); await x.p.getByRole('button', { name: 'Use this photo' }).click()
